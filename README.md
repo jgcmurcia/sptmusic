@@ -37,7 +37,7 @@ En este ejemplo, las dos codificaciones de una señal de prueba obtuvieron un 97
 
 ## Instalación
 
-En Linux **amd64** puedes instalar la [imagen Docker 1.4.1](https://github.com/jgcmurcia/sptmusic/releases/tag/v1.4.1) sin compilar. Incluye spotDL, FFmpeg y Chromaprint. Se necesitan Git, Bash, curl, Docker Compose v2, un usuario normal con acceso a Docker y una carpeta de música existente. El análisis local funciona sin Internet después de instalar.
+En Linux **amd64** puedes instalar la [imagen Docker 1.5.0](https://github.com/jgcmurcia/sptmusic/releases/tag/v1.5.0) sin compilar. Incluye spotDL, FFmpeg y Chromaprint. Se necesitan Git, Bash, curl, Docker Compose v2, un usuario normal con acceso a Docker y una carpeta de música existente. El análisis local funciona sin Internet después de instalar.
 
 ```bash
 git clone https://github.com/jgcmurcia/sptmusic.git
@@ -48,9 +48,9 @@ cat datos/clave
 
 Sustituye el valor de `MUSIC_DIR` por la ruta del servidor. Las instalaciones nuevas permiten **lectura y escritura** en esa carpeta. Para empezar en solo lectura añade `--lectura`.
 
-El instalador comprueba la carpeta, genera una clave aleatoria y un archivo `.env`, carga `sptmusic:1.4.1` e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
+El instalador comprueba la carpeta, genera una clave aleatoria y un archivo `.env`, carga `sptmusic:1.5.0` e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
 
-- **Imagen precompilada.** La opción `--imagen` intenta descargar `ghcr.io/jgcmurcia/sptmusic:1.4.1`. Si el registro requiere autenticación o falla, descarga la misma imagen desde GitHub Releases, verifica su suma SHA-256 y la importa con Docker. Deja espacio temporal para el archivo comprimido.
+- **Imagen precompilada.** La opción `--imagen` intenta descargar `ghcr.io/jgcmurcia/sptmusic:1.5.0`. Si el registro requiere autenticación o falla, descarga la misma imagen desde GitHub Releases, verifica su suma SHA-256 y la importa con Docker. Deja espacio temporal para el archivo comprimido.
 - **Compilación local.** Para compilar en el host omite `--imagen`. Se incluyen FFmpeg y Chromaprint. Añade `CON_SPOTDL=true` delante de `bash instalar.sh` para incorporar también spotDL. Durante la construcción se ejecutan las pruebas.
 - **Actualización.** Si ya tienes una instalación, conserva una copia de `.env` y `datos/`, entra en la carpeta del proyecto y ejecuta `git pull --ff-only` seguido de `bash instalar.sh --imagen`. Los ajustes de acceso se mantienen y tendrás que volver a iniciar sesión.
 
@@ -245,7 +245,7 @@ Si prefieres que el stack descargue la [imagen pública de GHCR](https://github.
 ```yaml
 services:
   compas:
-    image: ghcr.io/jgcmurcia/sptmusic:1.4.1
+    image: ghcr.io/jgcmurcia/sptmusic:1.5.0
     pull_policy: always
 ```
 

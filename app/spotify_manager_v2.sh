@@ -48,6 +48,7 @@ MOTOR = spotiflac | spotdl
 playlists.txt admite:
   nombre|https://open.spotify.com/playlist/ID
   nombre|https://open.spotify.com/playlist/ID|carpeta_personalizada
+  También se reconocen artist, album y track como referencias del catálogo.
 
 NOTA: para spotDL, el M3U oficial lo crea la sincronización en orden de
 Spotify. La opción --m3u genera además un inventario LOCAL separado.
@@ -91,8 +92,10 @@ safe_folder() {
   [[ "$s" != ' ' && "$s" != *'  '* ]] || return 1
 }
 
-valid_url() {
-  [[ "$1" =~ ^https://open\.spotify\.com/playlist/[[:alnum:]]+([?][^[:space:]\|]*)?$ ]]
+canonical_url() {
+  local pattern='^https://open\.spotify\.com/(intl-[a-zA-Z]{2}/)?(playlist|artist|album|track)/([a-zA-Z0-9]+)/?([?#][^[:space:]|]*)?$'
+  [[ "$1" =~ $pattern ]] || return 1
+  printf 'https://open.spotify.com/%s/%s' "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
 }
 
 init_playlists() {
@@ -111,7 +114,7 @@ load_playlists() {
     [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
     IFS='|' read -r name url folder <<< "$line"
     [[ -n "${folder:-}" ]] || folder="$name"
-    if ! safe_folder "$name" || ! safe_folder "$folder" || ! valid_url "$url"; then
+    if ! safe_folder "$name" || ! safe_folder "$folder" || ! url="$(canonical_url "$url")"; then
       error "Entrada inválida en $PLAYLIST_FILE, línea $n"
       return 1
     fi
@@ -151,11 +154,11 @@ find_playlist_index() {
 
 add_playlist() {
   local name url folder
-  read -rp 'Nombre de la playlist: ' name || return 1
+  read -rp 'Nombre de la referencia: ' name || return 1
   read -rp 'URL de Spotify: ' url || return 1
   read -rp 'Carpeta (Enter = nombre): ' folder || return 1
   folder="${folder:-$name}"
-  if ! safe_folder "$name" || ! safe_folder "$folder" || ! valid_url "$url"; then
+  if ! safe_folder "$name" || ! safe_folder "$folder" || ! url="$(canonical_url "$url")"; then
     error 'Nombre, URL o carpeta no válidos.'; return 1
   fi
   if find_playlist_index "$name" >/dev/null; then
@@ -290,6 +293,10 @@ local_m3u() {
 process_playlist() {
   local index="$1" name="${PLAYLIST_NAMES[$1]}" url="${PLAYLIST_URLS[$1]}"
   local folder="${PLAYLIST_FOLDERS[$1]}" dir log_file sync_file before after
+  if [[ "$url" != https://open.spotify.com/playlist/* ]]; then
+    info "$name · Referencia de catálogo. Se omite en la sincronización de playlists."
+    return 0
+  fi
   dir="$MUSIC_ROOT/$folder"
   if [[ "${MUSIC_READ_ONLY:-false}" == true && "$DRY_RUN" == false ]]; then
     error 'Música en solo lectura.'
@@ -426,7 +433,7 @@ menu() {
     printf '  SPT MUSIC · Spotify Manager v2 - Docker\n'
     printf '  1) Descargar/actualizar playlists\n'
     printf '  2) Regenerar inventarios M3U locales\n'
-    printf '  3) Añadir playlist\n'
+    printf '  3) Añadir referencia de Spotify\n'
     printf '  4) Listar playlists\n'
     printf '  5) Comprobar actualizaciones\n'
     printf '  q) Salir\n'

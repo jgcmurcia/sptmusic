@@ -16,6 +16,7 @@ from aiohttp import web
 
 import quality
 from discovery import Discovery
+from follows import Follows
 from changes import Changes
 from acoustic import Acoustic
 from integrations import Integrations, changed, NAMES
@@ -42,6 +43,8 @@ class Service:
         self.idx, self.task, self.timer = None, None, None
         self.downloads = Downloads(self.data, writable)
         self.discovery = Discovery(self.data)
+        self.follow = Follows(self.discovery)
+        self.follow_task = None
         self.acoustic = Acoustic(self.data)
         self.stop_audio = Event()
         self.listening = False
@@ -86,6 +89,7 @@ class Service:
                 self.report('Guardando cambios')
                 await asyncio.to_thread(self.editor().apply, change)
                 if change['path'] == CAT:
+                    await asyncio.to_thread(self.follow.reconcile,self.editor().detail(CAT))
                     self.version += 1
                     return
             idx = Index(self.music, self.data, self.aliases)
@@ -123,8 +127,9 @@ class Service:
 
     def snapshot(self):
         ed = self.editor()
-        return dict(**ed.idx.summary, batches=quality.history(self.data), acoustic=self.acoustic.snapshot(ed.idx), integrations=self.integrations.snapshot(),
-                    downloads=self.downloads.snapshot(ed.idx), catalog=ed.detail(CAT), history=ed.history(),
+        catalog=ed.detail(CAT)
+        return dict(**ed.idx.summary, follows=self.follow.snapshot(catalog), batches=quality.history(self.data), acoustic=self.acoustic.snapshot(ed.idx), integrations=self.integrations.snapshot(),
+                    downloads=self.downloads.snapshot(ed.idx), catalog=catalog, history=ed.history(),
                     settings=dict(writable=self.writable, uid=os.geteuid(), gid=os.getegid(), root=self.aliases[0] if self.aliases else str(self.music),
                                   hours=self.hours, aliases=self.aliases), version=self.version)
 
@@ -143,15 +148,31 @@ class Service:
             except Exception:
                 logging.exception('No se pudo iniciar el lote cron')
 
+    async def follow_schedule(self):
+        # Un solo artista por turno. El presupuesto diario se comparte con Descubrir.
+        while True:
+            await asyncio.sleep(90)
+            try:
+                if self.idx and not self.status()['busy'] and self.follow.due():
+                    catalog=await asyncio.to_thread(self.editor().detail,CAT)
+                    if await self.follow.tick(catalog):
+                        self.version+=1
+            except Exception:
+                logging.exception('No se pudo completar el seguimiento de artistas')
+
     async def startup(self, _):
         self.start()
         self.cron_task = asyncio.create_task(self.cron())
+        self.follow_task = asyncio.create_task(self.follow_schedule())
         if self.hours:
             self.timer = asyncio.create_task(self.schedule())
 
     async def stop(self, _):
         self.downloads.cancel.set()
         self.stop_audio.set()
+        if self.follow_task:
+            self.follow_task.cancel()
+            await asyncio.gather(self.follow_task,return_exceptions=True)
         if self.cron_task:
             self.cron_task.cancel()
             await asyncio.gather(self.cron_task,return_exceptions=True)
@@ -217,7 +238,7 @@ async def api(request):
     body = {}
     require(request.headers.get('Sec-Fetch-Site')!='cross-site','Petición de otro sitio bloqueada.')
     if post:
-        if action in ('login','discover','readTags'):
+        if action in ('login','discover','readTags','follow'):
             request = request.clone(client_max_size=8192)
         require(request.content_type == 'application/json' and request.headers.get('X-Compas') == '1',
                 'Petición no admitida.')
@@ -257,6 +278,12 @@ async def api(request):
             return respond(await asyncio.to_thread(s.editor().detail, request.query['path']))
         if action == 'defaults':
             return respond({'text': (ASSETS.parent / 'defaults.txt').read_text(encoding='utf-8')})
+    elif action == 'follow':
+        require(s.idx and not s.status()['busy'],'Espera a que termine el análisis.')
+        catalog=await asyncio.to_thread(s.editor().detail,CAT)
+        await s.follow.request(catalog,body)
+        s.version+=1
+        return respond({'ok':True})
     elif action == 'discover':
         require(s.idx and not s.status()['busy'],'Espera a que termine el análisis.')
         return respond(await s.discovery.request(s.idx,body))

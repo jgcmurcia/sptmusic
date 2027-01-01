@@ -106,6 +106,19 @@ def scope_groups(index,scope):
     by_name = defaultdict(list)
     for p in sorted(counts):
         by_name[groupkey(p)].append(p)
+    if key:
+        # Una lista con solo el MP3 puede aprovechar un FLAC vecino aunque no esté en la M3U.
+        # Una decisión anterior de conservar el MP3 tiene prioridad mientras sigan los mismos archivos.
+        excluded=inventory_exclusions(index,key)
+        for path in index.audio:
+            if not path.lower().endswith('.flac') or path in excluded:
+                continue
+            pair=groupkey(path)
+            if pair in by_name and path not in counts:
+                paths=by_name[pair]
+                if any(p.lower().endswith('.mp3') for p in paths) and not any(
+                        p.lower().endswith('.flac') and p in counts for p in paths):
+                    paths.append(path)
     groups = {}
     for pair,paths in sorted(by_name.items()):
         if len(paths)<2 and counts[paths[0]]<2:
@@ -113,6 +126,7 @@ def scope_groups(index,scope):
         # Dos títulos numerados se consideran independientes si falta el original sin número.
         if not any(fold(posix.splitext(posix.basename(p))[0])==pair[1] for p in paths):
             continue
+        paths.sort()
         groups[group_id(paths,index)] = paths
     return groups,counts,rev
 
@@ -147,7 +161,8 @@ def describe(index,scope,offset=0):
                     meta=inspect_audio(index,path)
                     if meta['codec']:
                         db.execute('INSERT OR REPLACE INTO meta VALUES(?,?)',(sig,json.dumps(meta)))
-                items.append(dict(path=path,size=size,count=counts[path],**meta))
+                refs=counts[path] if scope.get('list') else len(index.refs.get(path,()))
+                items.append(dict(path=path,size=size,count=counts[path],refs=refs,**meta))
             items.sort(key=rank, reverse=True)
             seconds=[r['seconds'] for r in items]
             if len(paths)>1 and paths[0] in exact and all(exact.get(p)==exact[paths[0]] for p in paths):
@@ -160,11 +175,12 @@ def describe(index,scope,offset=0):
                 proof='different'
             title=next(posix.splitext(posix.basename(p))[0] for p in paths
                        if fold(posix.splitext(posix.basename(p))[0])==groupkey(p)[1])
-            rows.append(dict(id=ident,items=items,title=title,proof=proof))
+            rows.append(dict(id=ident,items=items,title=title,proof=proof,
+                             manual=proof=='different' and max(seconds)-min(seconds)>3))
     return dict(total=len(groups),rows=rows,rev=rev,offset=offset)
 
 
-def rewrite(index,key,doc,choices,disk):
+def rewrite(index,key,doc,choices,disk,durations=None):
     entries,custom=index.parse(key,doc)
     hits=defaultdict(list)
     for row in entries:
@@ -173,16 +189,22 @@ def rewrite(index,key,doc,choices,disk):
     lines=doc.text.split('\n')
     drop=set()
     used={}
+    updated=0
+    affected=set()
     for winner,rows in hits.items():
-        if len(rows)<2 and (not disk or rows[0]['target']==winner):
-            continue
-        if not disk and not any(r['target']==winner for r in rows):
+        if len(rows)==1 and rows[0]['target']==winner:
             continue
         require(not custom, f'{key} contiene directivas especiales. Revisa la lista manualmente.')
+        affected.add(winner)
         first=rows[0]
         if first['target']!=winner:
             new=next((r['raw'] for r in rows if r['target']==winner),None)
             lines[first['line']-1]=new or entry_path(posix.relpath(winner,posix.dirname(key) or '.'))
+            updated+=1
+            if durations and first['meta']:
+                i=first['meta']-1
+                lines[i]=re.sub(r'(?i)^(\s*#EXTINF:\s*)-?\d+(?:\.\d+)?(?=\s*,)',
+                                lambda m:m[1]+str(round(durations[winner])),lines[i])
         for r in rows[1:]:
             drop.add(r['line']-1)
             if r['meta']:
@@ -191,7 +213,7 @@ def rewrite(index,key,doc,choices,disk):
             if r['target']!=winner:
                 used[r['target']]=winner
     text='\n'.join(s for i,s in enumerate(lines) if i not in drop)
-    return doc.encode(text), used, len([r for r in entries if r['line']-1 in drop])
+    return doc.encode(text), used, len([r for r in entries if r['line']-1 in drop]), updated, affected
 
 
 def identity(path):
@@ -239,6 +261,13 @@ def build(index,body):
     scope=body['scope']
     key=scope.get('list','')
     moves,plans=[],[]
+    manual=body.get('manual')
+    require(manual is None or (isinstance(manual,str) and list(body['selected'])==[manual]),
+            'Las duraciones distintas requieren una decisión individual.')
+    active=set()
+    times={}
+    changed_files=set()
+    skipped=[]
     if disk:
         require(not fresh.warnings,'Hay avisos de lectura. Revisa la biblioteca antes de mover audio.')
     from acoustic import Acoustic
@@ -255,37 +284,53 @@ def build(index,body):
                 require(info,'Faltan datos de audio. Abre otra vez la comparación.')
                 items.append(json.loads(info[0]))
             durations=[i['seconds'] for i in items]
-            require(min(durations)>0 and max(durations)-min(durations)<=3,'Las duraciones no coinciden.')
-            proof=evidence(fresh,sound,paths)
-            same=winner in exact and all(exact.get(p)==exact[winner] for p in paths)
-            require(proof!='different' or same,'Huellas distintas. Revisa las versiones.')
-            if disk and len(paths)>1:
-                require(same or proof=='sound','Primero ejecuta Duplicados → Huellas de audio o Verificar audio.')
+            require(min(durations)>0,'Falta información sobre la duración.')
+            times[winner]=items[paths.index(winner)]['seconds']
+            different=max(durations)-min(durations)>3
+            if different:
+                require(manual is not None,'Las duraciones no coinciden. Elige una copia de forma individual.')
+            else:
+                require(manual is None,'La revisión manual solo admite duraciones distintas.')
+                proof=evidence(fresh,sound,paths)
+                same=winner in exact and all(exact.get(p)==exact[winner] for p in paths)
+                require(proof!='different' or same,'Huellas distintas. Revisa las versiones.')
+                if disk and len(paths)>1:
+                    require(same or proof=='sound','Primero ejecuta Duplicados → Huellas de audio o Verificar audio.')
         for path,winner in pairs.items():
             if disk and path!=winner:
                 src=safe_path(fresh.root,path)
                 require(src.lstat().st_nlink==1 and src.lstat().st_dev==fresh.root.stat().st_dev,
                         'No se mueven enlaces físicos ni archivos de otros volúmenes.')
                 moves.append(dict(path=path,keep=winner,identity=identity(src)))
+                active.add(winner)
         volume=0
         for playlist in sorted(fresh.lists if disk or not key else [key]):
             target=safe_path(fresh.root,playlist)
-            raw=read_regular(target)
-            doc=Document(raw)
-            new,used,removed=rewrite(fresh,playlist,doc,pairs,disk)
+            try:
+                raw=read_regular(target)
+                doc=Document(raw)
+                new,used,removed,updated,affected=rewrite(fresh,playlist,doc,pairs,disk,times)
+            except (OSError,ValueError):
+                if disk or key:
+                    raise
+                skipped.append(playlist)
+                continue
             if (not used and not removed) or new==raw:
                 continue
             require(target.lstat().st_nlink==1 and len(new)<=MAX_SIZE,'Lista demasiado grande o con enlaces físicos.')
             volume+=len(raw)
             require(volume<=64*1024*1024,'Divide los cambios en lotes más pequeños.')
             pref=[]
-            if playlist.lower().endswith('.local.m3u') and not disk:
+            changed_files.update(used)
+            active.update(affected)
+            if not disk:
                 pref=[(p,w,fresh.audio[p][1],fresh.audio[w][1]) for p,w in used.items()]
-            plans.append(dict(path=playlist,rev=doc.rev,after=digest(new),removed=removed,updates=len(used),
+            plans.append(dict(path=playlist,rev=doc.rev,after=digest(new),removed=removed,updates=updated,
                               mode=stat.S_IMODE(target.stat().st_mode)&0o777,raw=raw,new=new,
                               rules=pref,previous=old_rules(db,playlist) if pref else []))
-    require(plans or moves,'La selección no modifica ninguna lista. Para retirar archivos, elige el modo con papelera.')
-    summary=dict(lists=[{k:p[k] for k in ('path','rev','after','removed','updates')} for p in plans],
+    summary=dict(manual=manual,skipped=skipped,changedFiles=sorted(changed_files),
+                 applied=[g for g,w in body['selected'].items() if w in active],
+                 updates=sum(p['updates'] for p in plans),lists=[{k:p[k] for k in ('path','rev','after','removed','updates')} for p in plans],
                  files=moves,groups=len(body['selected']),disk=disk,removed=sum(p['removed'] for p in plans),
                  size=sum(m['identity'][2] for m in moves))
     summary['sign']=digest(json.dumps([summary,body['selected'],scope],sort_keys=True).encode())
@@ -350,6 +395,9 @@ def apply(index,body):
         summary,plans=build(index,body)
         require(summary['sign']==body.get('sign'),'La vista previa ha cambiado. Vuelve a revisar la selección.')
         files=summary['files']
+        require(plans or files,'La selección ya está al día. No se ha escrito ningún archivo.')
+        require(not summary['manual'] or body.get('confirmDifferent') is True,
+                'Confirma que has revisado las dos duraciones.')
         require(not files or body.get('confirmTrash') is True,'Confirma el traslado de los archivos.')
         if files:
             folder=safe_path(index.root,TRASH)
@@ -357,7 +405,7 @@ def apply(index,body):
             require(folder.is_dir() and not folder.is_symlink() and folder.stat().st_dev==index.root.stat().st_dev,
                     'No se puede utilizar la papelera en este volumen.')
         bid=secrets.token_hex(16)
-        info=dict(lists=len(plans),files=len(files),size=summary['size'],groups=summary['groups'],
+        info=dict(lists=len(plans),files=len(files),size=summary['size'],groups=len(summary['applied']),
                   example=plans[0]['path'] if plans else files[0]['path'])
         changes=[p.pop('new') for p in plans]
         for p in plans:
@@ -372,6 +420,8 @@ def apply(index,body):
                             'La copia elegida ha cambiado.')
                 for p,new in zip(plans,changes):
                     atomic(safe_path(index.root,p['path']),new,p['rev'],p['mode'])
+                    db.executemany('DELETE FROM rules WHERE playlist=? AND path=?',
+                                   [(p['path'],r[1]) for r in p['rules']])
                     db.executemany('INSERT OR REPLACE INTO rules VALUES(?,?,?,?,?)',
                                    [(p['path'],*r) for r in p['rules']])
                 for i,m in enumerate(files):

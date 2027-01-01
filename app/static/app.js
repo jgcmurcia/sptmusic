@@ -72,7 +72,7 @@ function header(){
     music:`${n(S.tracks.length)} archivos locales · ${size(S.size)}`,
     copy:'Distingue repeticiones, coincidencias entre listas y copias físicas.',
     broken:'Revisa las entradas que no apuntan a un archivo local conocido.',
-    catalog:'Gestiona el archivo playlists.txt del script de consola.',
+    catalog:'Playlists, artistas, álbumes y canciones. Sigue los lanzamientos de tus artistas.',
     time:'Versiones anteriores y cambios guardados desde SPT Music.',
     settings:'Conexiones, permisos y estado del último análisis.'
   };
@@ -83,7 +83,7 @@ function header(){
     music:btn('inventory','Generar inventario','lists','','primary'),
     copy:btn('csv','Informe CSV','download')+btn('deep','Verificar audio','shield','','primary'),
     broken:btn('csv','Informe CSV','download'),
-    catalog:btn('config','Editar catálogo','edit')+btn('newcat','Añadir playlist','plus','','primary')
+    catalog:btn('config','Editar catálogo','edit')+btn('newcat','Añadir al catálogo','plus','','primary')
   };
   $('#head').innerHTML=`<div><h1>${routes[page]}</h1><p>${titles[page]}</p></div><div class="actions">${actions[page]??btn('scan','Analizar biblioteca','scan','','primary')}</div>`;
 }
@@ -347,7 +347,7 @@ function viewDetail(){
 function textEditor(path,text,mode,rev){
   const cat=mode==='catalog',create=mode==='create';
   const fields=create?'<label>Ruta de destino<input id="name" placeholder="Mi lista.m3u8" value="Mi lista.m3u8"></label>':'';
-  const note=cat?'Usa una línea por playlist con nombre|URL|carpeta. La carpeta es opcional. Se edita la copia de /data.':'Usa una ruta por línea, relativa a la ubicación de la lista. Puedes reordenar las líneas y conservar los bloques #EXTINF.';
+  const note=cat?'Una línea por referencia con nombre|URL|carpeta. Admite playlist, artista, álbum y canción. La carpeta es opcional. Se edita la copia de /data.':'Usa una ruta por línea, relativa a la ubicación de la lista. Puedes reordenar las líneas y conservar los bloques #EXTINF.';
   modal(cat?'Editar catálogo':create?'Nueva lista':file(path),`<div class="stack">${fields}<p class="note wrap">${note}</p><label>Importar texto desde un archivo<input id="import" type="file" accept=".txt,.m3u,.m3u8"></label><label>${cat?'playlists.txt':'Contenido de la lista'}<textarea spellcheck="false" id="text">${esc(text)}</textarea></label>${cat?btn('defaults','Cargar plantilla de ejemplo','catalog'):''}</div>`,closeBtn()+btn('planText','Revisar cambios','check','','primary'));
   copyPlan={mode,path,rev};
 }
@@ -418,6 +418,9 @@ async function refresh(){
 async function action(a,v,target){
   if(Discover.handles(a))return Discover.action(a,v,target);
   switch(a){
+    case 'watchArtist':Catalog.watch(v);break;
+    case 'watchFilter':q='';filter='following';num=0;renderBody();break;
+    case 'watchStart':case 'watchCheck':case 'watchSeen':case 'watchStop':await Catalog.follow(a.slice(5).toLowerCase(),v,target);break;
     case 'editCat':case 'newcat':Catalog.edit(v);break;
     case 'dropCat':case 'planCat':await Catalog.planChange(a,v);break;
     case 'archiveList':await plan({mode:'archive',path:detail.path,rev:detail.rev,confirmArchive:true});break;
@@ -541,6 +544,7 @@ document.addEventListener('keydown',e=>{
 });
 document.addEventListener('input',e=>{
   const el=e.target;
+  if(el.id==='catUrl'){Catalog.detect();return}
   if(el.id==='artistQuery'){Discover.search(el.value);return}
   if(el.id==='query'||el.id==='filter'){
     if(el.id==='query')q=el.value;else filter=el.value;
@@ -553,7 +557,7 @@ document.addEventListener('change',async e=>{
   if(e.target.matches('.cat-pick,#allCats')){Catalog.pick(e.target);return}
   if(e.target.id==='qualityScope'){await Review.scope(e.target.value);return}
   if(e.target.id==='pickAll'||e.target.classList.contains('pick-group')){Review.pick(e.target);return}
-  if(e.target.id==='ackTrash'){$('[data-act=commitReview]').disabled=!e.target.checked;return}
+  if(e.target.matches('.ack-review')){$('[data-act=commitReview]').disabled=!!$('#dialog .ack-review:not(:checked)');return}
   if(e.target.id==='probeFolder'){$('#probeResult').replaceChildren();delete $('#probeResult').dataset.ok}
   if(e.target.id!=='import'||!e.target.files[0])return;
   try{

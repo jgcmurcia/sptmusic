@@ -354,3 +354,18 @@ button.artist-peer{width:100%;text-align:left;background:transparent;padding:12p
   .cat-tools{padding-inline:13px}
   .artist-songs{max-height:240px}
 }
+
+.cat-item{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.cat-item label{flex:1 1 235px;min-width:0}
+.cat-item .chip{vertical-align:middle}
+.cat-item a,.cat-item a:visited{color:var(--accent);text-decoration:none;font-weight:580}
+.cat-item a:hover{text-decoration:underline}
+.cat-item .cat-actions{max-width:100%}
+.watch-summary{width:100%;margin-bottom:15px;justify-content:flex-start;background:var(--light);color:var(--accent);text-align:left;padding:15px 20px}
+#catHint{color:var(--accent);font-weight:600}
+@media(max-width:710px){.cat-item .cat-actions{justify-content:flex-start}.cat-item label{flex-basis:100%}}
+.impact{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.impact div{display:grid;align-content:start;gap:4px;padding:15px 14px;background:var(--fill);border-radius:16px;overflow-wrap:anywhere}
+.impact strong{font-size:clamp(18px,3vw,26px);font-weight:730;letter-spacing:-.7px;color:var(--ink)}
+.impact small{line-height:1.28}
+@media(max-width:610px){.impact div{padding:10px 7px}.impact small{font-size:11px}.impact strong{font-size:16px}}

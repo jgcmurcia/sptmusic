@@ -4,7 +4,10 @@ const Review=(()=>{
   let model=null, receipt=null, sending=false;
   const active=()=>page==='copy'&&tab==='review';
   const proof={repeat:'Ruta repetida',sound:'Huellas similares',exact:'Copia exacta',name:'Mismo nombre',different:'Versiones distintas',unknown:'Audio sin verificar'};
-  const ok=r=>!['different','unknown'].includes(r.proof)&&(!model.disk||r.proof!=='name');
+  const available=r=>r.manual||(!['different','unknown'].includes(r.proof)&&(!model.disk||r.proof!=='name'));
+  const modifies=r=>model.disk||r.proof==='repeat'||r.items.some((x,i)=>x.refs>0&&i!==r.keep||x.count>1);
+  const ok=r=>!r.manual&&available(r)&&modifies(r);
+  const canReview=r=>r.keep>=0&&available(r)&&modifies(r);
   const searchRows=()=>model.rows.filter(r=>has(r.items.map(i=>i.path).join(' ')));
   const selected=()=>model.rows.filter(r=>r.selected&&ok(r));
   const statsFile=(x)=>{
@@ -16,27 +19,33 @@ const Review=(()=>{
     return parts.join(' · ');
   };
   function tile(r,x,i){
-    const keep=r.keep===i;
+    const keep=available(r)&&r.keep===i;
     const label=keep?'Conservar':'Elegir esta copia';
-    return `<button class="version-tile ${keep?'kept':''}" ${act('keepVersion',r.id+'-'+i)} aria-pressed="${keep}" aria-label="${label} · ${esc(file(x.path))}" ${ok(r)?'':'disabled'}>
-      <span class="version-id">${cover(x.path)}<span class="grow"><b>${esc((x.codec||x.path.split('.').pop()).toUpperCase())}</b><small>${size(x.size)}${x.count>1?' · '+n(x.count)+' entradas':''}</small></span>${!i&&ok(r)?chip('Sugerida','green'):''}</span>
-      <span class="version-file">${esc(file(x.path))}</span><small>${statsFile(x)}</small>
-      <span class="version-radio">${keep?icon('check'):'<i></i>'}${ok(r)?label:'Revisar audio'}</span>
+    return `<button class="version-tile ${keep?'kept':''}" ${act('keepVersion',r.id+'-'+i)} aria-pressed="${keep}" aria-label="${label} · ${esc(file(x.path))}" ${available(r)?'':'disabled'}>
+      <span class="version-id">${cover(x.path)}<span class="grow"><b>${esc((x.codec||x.path.split('.').pop()).toUpperCase())}</b><small>${size(x.size)}${x.count>1?' · '+n(x.count)+' entradas':''}</small></span>${!i&&!r.manual&&available(r)?chip('Sugerida','green'):''}</span>
+      <span class="version-file">${esc(file(x.path))}</span><small>${statsFile(x)}${model.scope.list&&!x.count?' · En disco, fuera de la lista':''}</small>
+      <span class="version-radio">${keep?icon('check'):'<i></i>'}${available(r)?label:'Revisar audio'}</span>
     </button>`;
   }
   function card(r){
     const enabled=ok(r);
+    let hint=model.disk?'Las demás copias irán a la papelera.':'Se actualizarán las M3U y se conservará el audio.';
+    if(r.proof==='repeat')hint='Se conservará la primera aparición.';
+    if(!available(r))hint=model.disk&&r.proof==='name'?'Analiza las huellas o verifica los archivos antes de moverlos.':'Grupo excluido de la limpieza.';
+    else if(!modifies(r))hint=r.items.some(i=>i.refs)?'Las listas ya usan la copia elegida.':'Ninguna lista hace referencia a estas copias.';
+    else if(r.manual)hint='Duraciones distintas. Elige la copia a conservar y revisa solo este grupo.';
     return `<article data-group="${r.id}" class="panel review-card ${r.selected?'picked':''}">
       <div class="review-heading"><label><input type="checkbox" class="pick-group" data-groupid="${r.id}" ${r.selected?'checked':''} ${enabled?'':'disabled'}><span><b>${esc(r.title)}</b><small>${esc(dir(r.items[0].path))}</small></span></label>
-      ${chip(proof[r.proof],!enabled?'yellow':r.proof==='name'?'gray':'blue')}</div>
+      ${chip(r.manual?'Solo individual':proof[r.proof],!enabled?'yellow':r.proof==='name'?'gray':'blue')}</div>
       <div class="versions">${r.items.map((x,i)=>tile(r,x,i)).join('')}</div>
-      <div class="review-bottom"><small>${!enabled?(model.disk&&r.proof==='name'?'Analiza las huellas o verifica los archivos antes de moverlos.':'Grupo excluido de la limpieza.'):r.proof==='repeat'?'Se conservará la primera aparición.':model.disk?'Las copias restantes irán a la papelera.':'Los archivos de audio seguirán en el disco.'}</small>${enabled?btn('reviewOne','Revisar grupo','next',r.id,'link small'):''}</div>
+      <div class="review-bottom"><small>${hint}</small>${canReview(r)?btn('reviewOne','Revisar grupo','next',r.id,'link small'):''}</div>
     </article>`;
   }
   function tools(){
-    const visible=searchRows().filter(ok);
+    const all=searchRows(), visible=all.filter(ok);
     const count=visible.filter(x=>x.selected).length, total=selected().length;
-    return `<label class="mass"><input type="checkbox" id="pickAll" ${visible.length&&count===visible.length?'checked':''} ${visible.length?'':'disabled'}>Marcar ${q?'resultados':'todos'} (${n(visible.length)})</label>
+    const rest=all.length-visible.length;
+    return `<label class="mass"><input type="checkbox" id="pickAll" ${visible.length&&count===visible.length?'checked':''} ${visible.length?'':'disabled'}>Marcar ${q?'resultados':'todos'} (${n(visible.length)})</label>${rest?`<small>${n(rest)} fuera del lote</small>`:''}
       <div class="row">${total?btn('clearReview','Desmarcar','','','link small'):''}<button class="primary" ${act('reviewBatch')} ${total?'':'disabled'}>Revisar (${n(total)})</button></div>`;
   }
   function toolbar(){
@@ -60,7 +69,7 @@ const Review=(()=>{
     if(m.error)return top+notice(m.error,'alert')+btn('reloadReview','Reintentar','scan');
     if(m.busy)return top+`<div class="review-progress">${icon('scan','spin')} Leyendo los formatos y la duración… ${m.total?n(m.rows.length)+' / '+n(m.total):''}</div>`;
     if(!m.rows.length)return top+empty('Sin grupos para revisar','Se comparan nombres iguales en la misma carpeta. Elige otra lista o carpeta.','check');
-    const info=m.disk?'Se actualizarán todas las M3U afectadas. Para la papelera se exige una coincidencia de huellas o de contenido.':scope.list?'Solo cambiará esta lista. Los grupos por nombre requieren revisión.':'Solo se limpian las M3U donde coincidan varias entradas. Los grupos por nombre requieren revisión.';
+    const info=m.disk?'Se actualizarán las M3U afectadas. Las copias verificadas pueden ir a la papelera. Las duraciones distintas requieren una decisión individual.':scope.list?'Solo cambiará esta lista. Se propone el FLAC de la misma carpeta aunque la lista solo incluya el MP3.':'Se sustituirán las rutas por la copia elegida, aunque solo aparezca el MP3. Los archivos de audio se conservan.';
     return top+notice(info,m.disk?'alert':'')+`<div class="review-search">${search({},false,'Filtrar por título, carpeta o formato…')}</div>
       <div id="reviewTools">${tools()}</div><div class="review-cards">${paged(searchRows(),arr=>arr.map(card).join(''))}</div>`;
   }
@@ -77,8 +86,8 @@ const Review=(()=>{
         m.total=data.total;m.rev=data.rev;
         for(const row of data.rows){
           const old=prior.get(row.id);
-          const choice=old?.items[old.keep].path;
-          row.keep=Math.max(0,row.items.findIndex(x=>x.path===choice));
+          const choice=old?.items[old.keep]?.path;
+          row.keep=row.manual?-1:Math.max(0,row.items.findIndex(x=>x.path===choice));
           row.selected=!!old?.selected&&ok(row);
           m.rows.push(row);
         }
@@ -91,14 +100,17 @@ const Review=(()=>{
     if(active()&&m===model){renderBody();markPartial()}
   }
   function mode(value){
+    if(model.disk===(value==='disk'))return;
     model.disk=value==='disk';
-    for(const row of model.rows)if(!ok(row))row.selected=false;
+    for(const row of model.rows){row.selected=false;if(row.manual)row.keep=-1}
     renderBody();markPartial();
   }
   function choose(value){
     const [id,i]=value.split('-'), row=model.rows.find(r=>r.id===id);
-    if(!ok(row))return;
+    if(!row||!available(row)||!row.items[Number(i)])return;
     row.keep=Number(i);
+    if(!ok(row))row.selected=false;
+    toolbar();
     const node=$('[data-group="'+id+'"]');
     node.outerHTML=card(row);
     $('[data-act=keepVersion][data-val="'+value+'"]').focus({preventScroll:true});
@@ -118,22 +130,36 @@ const Review=(()=>{
     }
   }
   async function preview(id){
-    const m=model,rows=id?m.rows.filter(r=>r.id===id&&ok(r)):selected();
+    const m=model,rows=id?m.rows.filter(r=>r.id===id&&canReview(r)):selected();
     if(!rows.length)return;
     const body={scope:m.scope,rev:m.rev,disk:m.disk,selected:Object.fromEntries(rows.map(r=>[r.id,r.items[r.keep].path]))};
+    if(id&&rows[0].manual)body.manual=id;
     const result=await api('qualityPreview',body);
-    if(m!==model||!active())return;
-    receipt={body:{...body,sign:result.sign,confirmTrash:!!result.files.length},model:m};
+    if(m!==model||!active()||body.disk!==m.disk||rows.some(r=>r.items[r.keep]?.path!==body.selected[r.id]))return;
     const disk=result.files.length>0;
-    const lists=result.lists.map(l=>`<div class="group"><b>${esc(l.path)}</b><p>${n(l.removed)} entradas retiradas · ${n(l.updates)} rutas sustituidas o agrupadas</p></div>`).join('');
-    const choices=rows.map(r=>`<div class="group"><b>Conservar · ${esc(r.items[r.keep].path)}</b>${r.items.filter((_,i)=>i!==r.keep).map(x=>`<p>${disk?'Papelera':'Retirar de listas'} · ${esc(x.path)}</p>`).join('')}</div>`).join('');
-    modal('Revisar cambios',`<div class="stack"><b>${n(rows.length)} ${rows.length===1?'grupo':'grupos'} · ${n(result.lists.length)} ${result.lists.length===1?'lista':'listas'} · ${n(result.removed)} ${result.removed===1?'entrada':'entradas'} menos</b>
-      ${notice(disk?n(result.files.length)+' archivos irán a la papelera ('+size(result.size)+'). Seguirán ocupando espacio hasta que los retires definitivamente.':'Se guardará una copia de las listas. Los archivos de audio no se modificarán.',disk?'alert':'')}
+    const note=result.skipped.length?notice('Listas omitidas por errores de lectura o formato especial · '+result.skipped.join(' · '),'alert'):'';
+    if(!disk&&!result.lists.length){
+      receipt=null;
+      modal('Sin cambios en las listas',notice('Las listas ya usan la copia elegida o no incluyen estos archivos. La opción Listas y disco permite revisar las copias físicas.')+note);
+      return;
+    }
+    receipt={body:{...body,sign:result.sign},model:m};
+    const lists=result.lists.map(l=>`<div class="group"><b>${esc(l.path)}</b><p>${n(l.removed)} entradas retiradas · ${n(l.updates)} rutas sustituidas</p></div>`).join('');
+    const affected=new Set(result.changedFiles);
+    const chosen=new Set(result.applied);
+    const choices=rows.filter(r=>chosen.has(r.id)).map(r=>`<div class="group"><b>Conservar · ${esc(r.items[r.keep].path)}</b>${r.items.filter((x,i)=>i!==r.keep&&(disk||affected.has(x.path))).map(x=>`<p>${disk?'Papelera':'Retirar de listas'} · ${esc(x.path)}</p>`).join('')}</div>`).join('');
+    const total=chosen.size;
+    modal('Revisar cambios',`<div class="stack"><b>${n(total)} ${total===1?'grupo':'grupos'} · ${n(result.lists.length)} ${result.lists.length===1?'lista':'listas'} · ${n(result.removed)} entradas menos</b>
+      <div class="impact"><div><strong>${n(result.updates)}</strong><small>Rutas sustituidas</small></div><div><strong>${n(result.files.length)}</strong><small>Archivos a papelera</small></div><div><strong>${size(result.size)}</strong><small>Espacio recuperable</small></div></div>
+      ${notice(disk?'Los archivos seguirán ocupando espacio hasta que los retires definitivamente. Se guardará una copia de las listas.':'Solo se guardarán las listas con cambios. No se moverá ningún archivo de audio.',disk?'alert':'')}
+      ${note}${total<rows.length?notice(n(rows.length-total)+' grupos sin cambios se quedan fuera del lote.'):''}
       ${rows.some(r=>r.proof==='name')?notice('Hay coincidencias por nombre y duración sin verificar por huella. Revisa las versiones.','alert'):''}
+      ${body.manual?notice('Las duraciones difieren en más de 3 segundos. Pueden ser grabaciones distintas. Revisa tu elección antes de continuar.','alert'):''}
       <section class="panel">${choices}</section>${lists?'<h3>Listas afectadas</h3><section class="panel">'+lists+'</section>':''}
-      ${disk?'<label class="mass"><input id="ackTrash" type="checkbox">Confirmo el traslado de los archivos indicados</label>':''}</div>`,
+      ${body.manual?'<label class="mass"><input class="ack-review" id="ackDifferent" type="checkbox">He revisado las duraciones y quiero conservar la versión seleccionada.</label>':''}
+      ${disk?'<label class="mass"><input class="ack-review" id="ackTrash" type="checkbox">Confirmo el traslado de los archivos indicados</label>':''}</div>`,
       btn('close','Volver')+btn('commitReview',disk?'Mover a la papelera':'Guardar listas','check','','primary'));
-    if(disk)$('[data-act=commitReview]').disabled=true;
+    if(disk||body.manual)$('[data-act=commitReview]').disabled=true;
   }
   function history(){
     const batches=S.batches||[];
@@ -146,11 +172,11 @@ const Review=(()=>{
     modal('Restaurar lote',notice('Se recuperarán las versiones previas de '+n(batch.lists)+' listas y '+n(batch.files)+' archivos de audio.'),btn('trashHistory','Volver')+btn('commitReview','Restaurar lote','time','','primary'));
   }
   async function commit(target){
-    if(sending||!receipt||($('#ackTrash')&&!$('#ackTrash').checked))return;
+    if(sending||!receipt||$('#dialog .ack-review:not(:checked)'))return;
     const {body,model:m}=receipt;
     sending=true;target.disabled=true;target.textContent='Guardando…';
     try{
-      await api('qualityApply',body);
+      await api('qualityApply',{...body,confirmTrash:!!$('#ackTrash')?.checked,confirmDifferent:!!$('#ackDifferent')?.checked});
       receipt=null;
       dialog.close();
       if(m)for(const r of m.rows)if(body.selected[r.id])r.selected=false;

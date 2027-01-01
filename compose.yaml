@@ -1,6 +1,6 @@
 services:
   compas:
-    image: sptmusic:1.4.1
+    image: sptmusic:1.5.0
     pull_policy: never
     restart: unless-stopped
     init: true

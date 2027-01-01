@@ -12,3 +12,12 @@ for seed,title in enumerate(['Horizonte - Sur','Horizonte - Maqueta - Sur','Lito
                         '-t',str(seed-80),'-ar','44100','-threads','1',str(root/name)],check=True)
         lines.append(name)
 (root/'Sesiones.local.m3u').write_text('\n'.join(lines)+'\n')
+
+# Una referencia sin FLAC listado y dos ediciones de duración distinta en la misma carpeta.
+versions=Path('/music')/'Ediciones'
+versions.mkdir()
+for name,seconds in [('Cielo - Norte.mp3',25),('Cielo - Norte.flac',25),
+                     ('Viaje - Mar.mp3',24),('Viaje - MAR.mp3',33)]:
+    subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','anoisesrc=seed=221:color=pink',
+                    '-t',str(seconds),'-ar','44100','-threads','1',str(versions/name)],check=True)
+(versions/'Ediciones.m3u8').write_text('#EXTM3U\nCielo - Norte.mp3\nViaje - Mar.mp3\nViaje - MAR.mp3\n')

@@ -105,13 +105,16 @@ def parse_catalog(text):
             require(valid_rel(s) and not re.search(r'[/|:*?"<>]', s)
                     and not s.startswith(('-', '#')) and s == s.strip() and '  ' not in s,
                     f'Línea {n} · Nombre o carpeta no válidos.')
-        require(re.fullmatch(r'https://open\.spotify\.com/playlist/[A-Za-z0-9]+(?:\?[^\s|]*)?', url),
-                f'Línea {n} · URL de playlist no válida.')
+        m = re.fullmatch(r'https://open\.spotify\.com/(?:intl-[a-zA-Z]{2}/)?'
+                         r'(playlist|artist|album|track)/([A-Za-z0-9]+)/?(?:[?#][^\s|]*)?',url)
+        require(m, f'Línea {n} · Usa un enlace de playlist, artista, álbum o canción de Spotify.')
+        kind, ident = m.groups()
+        url = f'https://open.spotify.com/{kind}/{ident}'
         require(name not in names and folder not in folders, f'Línea {n} · Nombre o carpeta repetidos.')
         names.add(name)
         folders.add(folder)
         base = url.partition('?')[0]
-        rows.append(dict(name=name, folder=folder, url=url, duplicate=base in urls))
+        rows.append(dict(name=name, folder=folder, url=url, kind=kind, duplicate=base in urls))
         urls.add(base)
     return rows
 

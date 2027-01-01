@@ -2,30 +2,56 @@
 
 const Catalog=(()=>{
   let revision=null, selected=new Set();
-  const matches=r=>has([r.name,r.folder,r.url].join(' '));
+  const types={playlist:'Playlist',artist:'Artista',album:'Álbum',track:'Canción'};
+  const parse=url=>{
+    const m=/^https:\/\/open\.spotify\.com\/(?:intl-[a-zA-Z]{2}\/)?(playlist|artist|album|track)\/([a-zA-Z0-9]+)\/?(?:[?#][^\s|]*)?$/.exec(url.trim());
+    return m?{kind:m[1],url:'https://open.spotify.com/'+m[1]+'/'+m[2]}:null;
+  };
+  const matches=r=>has([r.name,r.folder,r.url,types[r.kind]].join(' '))&&
+      (!filter||r.kind===filter||filter==='following'&&S.follows?.[r.url]);
+  function row(r){
+    const follow=S.follows?.[r.url];
+    const watch=r.kind==='artist'?btn('watchArtist',follow?'Novedades'+(follow.unread?' ('+n(follow.unread)+')':''):'Seguir','bell',r.name,'outline small'):'';
+    const name=types[r.kind]||'Playlist';
+    const link=parse(r.url);
+    return `<div class="cat-item"><label class="row grow"><input type="checkbox" class="cat-pick" value="${esc(r.name)}" ${selected.has(r.name)?'checked':''}>
+      <span class="grow wrap"><b>${esc(r.name)}</b> ${chip(name,r.kind==='artist'?'blue':'gray')} ${r.duplicate?chip('URL repetida','yellow'):''}
+      <small>${esc(r.folder)} · ${link?`<a href="${esc(link.url)}" rel="noreferrer noopener" target="_blank">Abrir en Spotify ↗</a>`:esc(r.url)}</small>
+      ${follow?`<small>${follow.error?'Consulta pendiente · Revisa Novedades':follow.last?'Seguimiento · '+fmt(follow.last):'En seguimiento'}</small>`:''}</span></label>
+      <div class="row cat-actions">${watch}${S.folders.includes(r.folder)?btn('inventory','Inventario','lists',r.folder,'outline small'):chip('Carpeta ausente')}${btn('editCat','Editar','edit',r.name,'outline small')}${btn('dropCat','Quitar','trash',r.name,'link small remove')}</div></div>`;
+  }
   function render(){
     const c=S.catalog;
     if(revision!==c.rev){selected.clear();revision=c.rev}
     const rows=c.rows.filter(matches);
-    const top=notice('Quitar una playlist del catálogo conserva sus carpetas, sus listas M3U y la música. Puedes deshacer los cambios en Historial.');
+    const watched=Object.values(S.follows||{});
+    const unread=watched.reduce((count,r)=>count+r.unread,0);
+    const top=notice('Quitar una referencia conserva las carpetas, las M3U y la música. Si quitas un artista, se detiene su seguimiento.');
     if(c.error)return top+notice(c.error,'alert');
-    if(!c.rows.length)return top+empty('El catálogo está vacío','Importa playlists.txt o añade tu primera playlist.','catalog',btn('config','Importar catálogo','plus'));
+    if(!c.rows.length)return top+empty('El catálogo está vacío','Importa playlists.txt o añade tu primera referencia.','catalog',btn('config','Importar catálogo','plus'));
     const full=rows.length&&rows.every(r=>selected.has(r.name));
-    return top+`<section class="panel cat-rows">${search({},false,'Buscar por lista o carpeta…')}
-      <div class="spread cat-tools"><label class="mass"><input type="checkbox" id="allCats" ${full?'checked':''} ${rows.length?'':'disabled'}>Marcar ${q?'resultados':'todas'} (${n(rows.length)})</label>
+    const status=watched.length?`<button class="watch-summary" ${act('watchFilter')}>${icon('bell')}<span>${n(watched.length)} en seguimiento · ${n(unread)} sin leer</span>${icon('next','push')}</button>`:'';
+    return top+status+`<section class="panel cat-rows">${search({'':'Todos los tipos',...types,following:'En seguimiento'},false,'Buscar por nombre o carpeta…')}
+      <div class="spread cat-tools"><label class="mass"><input type="checkbox" id="allCats" ${full?'checked':''} ${rows.length?'':'disabled'}>Marcar ${q||filter?'resultados':'todas'} (${n(rows.length)})</label>
       ${selected.size?btn('dropCat','Quitar selección ('+n(selected.size)+')','trash','','outline small remove'):''}</div>
-      ${groupPages(rows,r=>`<div class="spread phone"><label class="row grow"><input type="checkbox" class="cat-pick" value="${esc(r.name)}" ${selected.has(r.name)?'checked':''}><span class="grow wrap"><b>${esc(r.name)}</b> ${r.duplicate?chip('URL repetida','yellow'):''}<small>${esc(r.folder)} · ${esc(r.url.split('?')[0])}</small></span></label>
-        <div class="row cat-actions">${S.folders.includes(r.folder)?btn('inventory','Inventario','lists',r.folder,'outline small'):chip('Carpeta ausente')}${btn('editCat','Editar','edit',r.name,'outline small')}${btn('dropCat','Quitar','trash',r.name,'link small remove')}</div></div>`)}</section>`;
+      ${groupPages(rows,row)}</section>`;
   }
   function pick(el){
     const choices=el.id==='allCats'?S.catalog.rows.filter(matches).map(r=>r.name):[el.value];
     choices.forEach(name=>el.checked?selected.add(name):selected.delete(name));
     renderBody();
   }
+  function detect(){
+    const raw=$('#catUrl').value;
+    const link=parse(raw);
+    const hint=$('#catHint');
+    hint.textContent=!raw?'Se detectará el tipo de enlace.':link?types[link.kind]+(link.kind==='artist'?' · Podrás seguir sus lanzamientos una vez guardado.':' · Enlace reconocido.'):'Usa un enlace de open.spotify.com.';
+  }
   function edit(name){
     const r=S.catalog.rows.find(row=>row.name===name);
-    modal(r?'Editar playlist':'Añadir playlist',`<div class="stack"><label>Nombre<input id="catName" value="${esc(r?.name)}"></label><label>URL de Spotify<input id="catUrl" placeholder="https://open.spotify.com/playlist/…" value="${esc(r?.url)}"></label><label>Carpeta opcional<input id="catFolder" placeholder="Se usará el nombre" value="${esc(r?.folder)}"></label><p>La carpeta es una referencia. Editarla no mueve archivos.</p></div>`,
+    modal(r?'Editar referencia':'Añadir al catálogo',`<div class="stack"><label>Nombre<input id="catName" value="${esc(r?.name)}"></label><label>URL de Spotify<input id="catUrl" placeholder="Playlist, artista, álbum o canción" value="${esc(r?.url)}"></label><small id="catHint" aria-live="polite"></small><label>Carpeta opcional<input id="catFolder" placeholder="Se usará el nombre" value="${esc(r?.folder)}"></label><p>La carpeta es una referencia. Guardar esta ficha no descarga audio ni modifica tu cuenta de Spotify.</p></div>`,
       closeBtn()+btn('planCat','Revisar cambios','check',name,'primary'));
+    detect();
   }
   async function planChange(action,old){
     const c=S.catalog,remove=action==='dropCat',targets=old?new Set([old]):selected;
@@ -33,20 +59,51 @@ const Catalog=(()=>{
     const locate=line=>line.trim()&&!line.trimStart().startsWith('#')?line.split('|')[0]:'';
     let text;
     if(remove){
-      if(!targets.size)throw Error('Selecciona al menos una playlist.');
+      if(!targets.size)throw Error('Selecciona al menos una referencia.');
       text=lines.filter(line=>!targets.has(locate(line))).join('\n');
     }else{
       const fields=['#catName','#catUrl','#catFolder'].map(k=>$(k).value.trim());
       if(!fields[0]||fields[0].startsWith('#')||fields.some(x=>/[|\r\n]/.test(x)))throw Error('Revisa el nombre, la URL y la carpeta.');
       const [name,url,folder]=fields;
-      const clean=url.split(/[?#]/)[0].replace(/\/$/,'').replace(/\.com\/intl-[a-z]{2}\//i,'.com/');
-      if(!/^https:\/\/open\.spotify\.com\/playlist\/[A-Za-z0-9]+$/.test(clean))throw Error('Introduce un enlace de playlist de Spotify.');
-      const row=[name,clean,folder||name].join('|');
+      const link=parse(url);
+      if(!link)throw Error('Usa un enlace de playlist, artista, álbum o canción de Spotify.');
+      const row=[name,link.url,folder||name].join('|');
       text=old?lines.map(l=>locate(l)===old?row:l).join('\n'):c.text+(c.text&&!c.text.endsWith('\n')?'\n':'')+row+'\n';
     }
     await plan({mode:'catalog',path:'@catalog',rev:c.rev,text});
   }
-  return {render,edit,pick,planChange};
+  function watch(name){
+    const r=S.catalog.rows.find(row=>row.name===name&&row.kind==='artist');
+    if(!r)return;
+    const w=S.follows?.[r.url];
+    if(!w){
+      modal('Seguir lanzamientos',`<div class="stack"><label>Nombre en MusicBrainz<input id="watchName" maxlength="94" value="${esc(r.name)}"></label>
+        <p>Usa el nombre artístico exacto. Los resultados pueden incluir artistas con el mismo nombre.</p>
+        ${notice('Al confirmar, se enviará solo el nombre a MusicBrainz para consultar los últimos 90 días, ahora y una vez al día. Puedes detenerlo en Novedades.')}</div>`,
+        closeBtn()+btn('watchStart','Seguir y consultar','bell',name,'primary'));return;
+    }
+    const items=w.items.map(i=>`<div class="group"><a href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">${esc(i.title)} ↗</a> ${i.new?chip('Nuevo','green'):''}<p>${esc(i.kind)} · ${esc(i.date)}</p></div>`).join('');
+    modal('Novedades · '+w.name,`<div class="stack"><p>MusicBrainz · Últimos 90 días · ${w.last?'Actualizado '+fmt(w.last):'Sin datos todavía'}</p>
+      ${w.error?notice(w.error+' Se reintentará más tarde.','alert'):''}${items?`<section class="panel source-card">${items}</section>`:w.error?'':notice('Sin lanzamientos con fecha completa para este nombre.')}
+      <small>Próxima comprobación a partir del ${fmt(w.due)}. Se reutilizan resultados durante 24 horas.</small></div>`,
+      btn('watchStop','Dejar de seguir','',name,'outline remove')+btn('watchCheck','Consultar','scan',name)+(w.unread?btn('watchSeen','Marcar como leídas','check',name,'primary'):closeBtn()));
+  }
+  async function follow(action,name,target){
+    const r=S.catalog.rows.find(row=>row.name===name&&row.kind==='artist');
+    if(!r)return;
+    const body={action,url:r.url,rev:S.catalog.rev,last:S.follows?.[r.url]?.last};
+    if(action==='start'){body.confirm=true;body.name=$('#watchName').value.trim()}
+    target.disabled=true;
+    try{
+      await api('follow',body);
+      const visible=dialog.open&&target.isConnected;
+      if(visible)dialog.close();
+      await refresh();
+      if(visible&&page==='catalog'&&!dialog.open&&['start','check'].includes(action))watch(name);
+      else if(action==='stop')toast('Seguimiento desactivado.');
+    }finally{target.disabled=false}
+  }
+  return {render,edit,pick,planChange,detect,watch,follow,parse};
 })();
 
 const Discover=(()=>{

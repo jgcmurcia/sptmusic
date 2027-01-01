@@ -182,7 +182,74 @@ class Groups(Collection,unittest.TestCase):
             with self.assertRaises(ValueError):
                 quality.build(self.idx,self.plan('Sol'))
 
+    def test_singleton_neighbor_in_one_list(self):
+        self.other.write_text('#EXTM3U\n#EXTINF:172,Sol\nMix/Sol.mp3\n')
+        original=self.other.read_bytes()
+        req=self.plan(scope={'list':'Otra.m3u8'})
+        self.assertEqual(list(req['selected'].values()),['Mix/Sol.flac'])
+        report,_=quality.build(self.idx,req)
+        self.assertEqual((len(report['lists']),report['updates'],report['removed'],report['files'],report['size']),(1,1,0,[],0))
+        bid=self.confirm(req)
+        self.assertEqual(self.other.read_bytes(),original.replace(b'.mp3',b'.flac'))
+        self.assertEqual(self.path.read_bytes(),self.original)
+        self.assertTrue((self.folder/'Sol.mp3').exists())
+        quality.restore(self.idx,bid)
+        self.assertEqual(self.other.read_bytes(),original)
+
+    def test_only_singletons_and_unchanged_preview(self):
+        self.path.write_text('#EXTM3U\nSol.flac\n')
+        self.scan()
+        req=self.plan('Sol',scope={})
+        bid=self.confirm(req)
+        self.assertEqual(self.other.read_text(),'#EXTM3U\nMix/Sol.flac\n')
+        second=self.plan('Sol',scope={})
+        result,_=quality.build(self.idx,second)
+        self.assertEqual((result['applied'],result['lists'],result['updates']),([],[],0))
+        with self.assertRaises(ValueError):
+            quality.apply(self.idx,{**second,'sign':result['sign']})
+        self.assertEqual(len(quality.history(self.data)),1)
+        quality.restore(self.idx,bid)
+
+    def test_manual_singleton_not_allowed_in_batch(self):
+        with patch('quality.inspect_audio',side_effect=lambda idx,path:dict(metadata(idx,path),seconds=176 if path.endswith('flac') else 185)):
+            full=self.plan()
+            entry=self.plan('Sol')
+            gid=next(iter(entry['selected']))
+            self.assertTrue(quality.describe(self.idx,entry['scope'])['rows'][0]['manual'])
+            with self.assertRaises(ValueError):
+                quality.build(self.idx,dict(full,manual=gid))
+            with self.assertRaises(ValueError):
+                quality.build(self.idx,entry)
+            entry['manual']=gid
+            report,_=quality.build(self.idx,entry)
+            req=dict(entry,sign=report['sign'])
+            with self.assertRaises(ValueError):
+                quality.apply(self.idx,req)
+            bid=quality.apply(self.idx,dict(req,confirmDifferent=True))
+            self.assertIn('#EXTINF:176,Sol',self.path.read_text())
+            self.assertTrue((self.folder/'Sol.mp3').is_file())
+            quality.restore(self.idx,bid)
+            entry['disk']=True
+            report,_=quality.build(self.idx,entry)
+            self.assertEqual(report['size'],(self.folder/'Sol.mp3').stat().st_size)
+            req=dict(entry,sign=report['sign'])
+            for flag in ['confirmDifferent','confirmTrash']:
+                with self.assertRaises(ValueError):
+                    quality.apply(self.idx,{**req,flag:True})
+            bid=quality.apply(self.idx,dict(req,confirmDifferent=True,confirmTrash=True))
+            self.assertFalse((self.folder/'Sol.mp3').exists())
+            quality.restore(self.idx,bid)
+            self.assertTrue((self.folder/'Sol.mp3').exists())
+            self.assertEqual(self.path.read_bytes(),self.original)
+
+    def test_repeat_and_flac_replacement(self):
+        self.other.write_text('Mix/Sol.mp3\nMix/Sol.mp3\n')
+        self.confirm(self.plan(scope={'list':'Otra.m3u8'}))
+        self.assertEqual(self.other.read_text(),'Mix/Sol.flac\n')
+
     def test_repeat_one_path(self):
+        (self.folder/"Sol.flac").unlink()
+        self.scan()
         self.other.write_text('Mix/Sol.mp3\nMix/Sol.mp3\n')
         self.confirm(self.plan(scope={'list':'Otra.m3u8'}))
         self.assertEqual(self.other.read_text(),'Mix/Sol.mp3\n')
