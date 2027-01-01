@@ -1,7 +1,7 @@
 """Ejercicio de la interfaz sobre el despliegue efímero de CI."""
 from pathlib import Path
 import sys
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 dest=Path('test-results')
 dest.mkdir(exist_ok=True)
@@ -125,7 +125,8 @@ with sync_playwright() as pw:
         p.get_by_text('1 grupo ·',exact=False).first.wait_for()
         act('commitReview')
         p.wait_for_selector('dialog',state='hidden')
-        p.wait_for_function("document.querySelectorAll('.review-card').length==2 && document.querySelectorAll('.pick-group:checked').length==2")
+        expect(p.locator('.review-card')).to_have_count(2)
+        expect(p.locator('.pick-group:checked')).to_have_count(2)
         act('clearReview')
         p.fill('#query','Maqueta')
         p.locator('#pickAll').click()
@@ -143,7 +144,7 @@ with sync_playwright() as pw:
             act('undoReview')
             act('commitReview')
             p.wait_for_selector('dialog',state='hidden')
-            p.wait_for_function("document.querySelectorAll('.review-card').length=="+str(expected))
+            expect(p.locator('.review-card')).to_have_count(expected)
         assert p.locator('.review-card').count()==3
         act('reviewMode','disk')
         p.locator('.pick-group').first.check()
@@ -153,12 +154,12 @@ with sync_playwright() as pw:
         p.check('#ackTrash')
         act('commitReview')
         p.wait_for_selector('dialog',state='hidden')
-        p.wait_for_function("document.querySelectorAll('.review-card').length==2")
+        expect(p.locator('.review-card')).to_have_count(2)
         act('trashHistory')
         act('undoReview')
         act('commitReview')
         p.wait_for_selector('dialog',state='hidden')
-        p.wait_for_function("document.querySelectorAll('.review-card').length==3")
+        expect(p.locator('.review-card')).to_have_count(3)
         print('Revisión individual, selección por filtro, lote, papelera y restauración correctos.')
     assert not errors,errors
     browser.close()
