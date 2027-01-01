@@ -32,8 +32,15 @@ with sync_playwright() as pw:
         for tab in ['lists','music','copy','broken','time','settings','catalog','downloads','home']:
             go(tab)
             if tab in ('downloads','home'):
-                p.screenshot(path=dest/f'{tab}-{w}.png',full_page=True)
+                p.screenshot(path=dest/f'{tab}-{w}.png',full_page=w>815,animations='disabled')
+                if w==390:
+                    assert p.locator('#sidebar').bounding_box()['x'] < -200
+                    act('go','downloads' if tab=='home' else 'home','#dock')
+                    act('go',tab,'#dock')
             assert p.evaluate('document.documentElement.scrollWidth') <= w,(tab,w)
+    act('theme',container='#sidebar')
+    p.screenshot(path=dest/'oscuro.png',full_page=True,animations='disabled')
+    act('theme',container='#sidebar')
     go('lists')
     p.fill('#query','enero')
     p.locator('tbody tr').first.click()
@@ -66,7 +73,8 @@ with sync_playwright() as pw:
         p.get_by_text('Vuelta.wav', exact=True).first.wait_for()
         act('retry',container='#head')
         act('confirmRetry')
-        p.wait_for_function("document.querySelector('#progress').hidden && !document.body.innerText.includes('Vuelta.wav') && !document.querySelector('dialog').open")
+        p.get_by_text('Vuelta.wav',exact=True).wait_for(state='detached')
+        p.wait_for_selector('dialog', state='hidden')
         act('tab','recent')
         p.get_by_text('Recuperada desde local', exact=False).first.wait_for()
     else:

@@ -107,7 +107,7 @@ function downloadCard(){
   return `<section class="panel dc">
     <div class="spread"><div class="row"><i class="symbol">${icon('download')}</i><h2>Descargas</h2></div>${btn('go','Ver cola','next','downloads','link reverse')}</div>
     <div class="row dialrow">${dial(synced)}<div><strong>${expected?`${n(available)} de ${n(expected)}`:'Sin historial'}</strong><p>${expected?'Pistas de spotDL en disco':'Importa tus archivos .spotdl'}</p></div></div>
-    <div class="spread dfoot"><span>${n(dl.rows.length)} pendientes</span><span class="muted">${queued?queued+' para reintentar':dl.next?esc(when(dl.next,dl.zone)):'Sin lote activo'}</span></div>
+    <div class="spread dfoot"><span>${n(dl.rows.length)} en cola</span><span class="muted">${queued?queued+' para reintentar':dl.next?esc(when(dl.next,dl.zone)):'Sin lote activo'}</span></div>
   </section>`;
 }
 function recordArt(){
@@ -131,7 +131,7 @@ function home(){
     <button class="hero-amount" ${act('go','music')}>${n(b)}</button>
     <p>Archivos de audio · ${size(S.size)}</p></div>
     <div class="mini-stats">${mini('lists',a,'Listas M3U')}${mini('copy',c,'Duplicados')}${mini('broken',d,'Rutas rotas')}</div></section>`;
-  const links=quick('plus','Crear una lista','new','','red')+quick('merge','Combinar listas','merge','','blue')+quick('shield','Verificar audio','deep','','green');
+  const links=quick('plus','Crear una lista','new','','red')+quick('merge','Combinar listas','merge','','blue')+quick('shield','Verificar audio','deep','','green')+quick('time','Programar reintentos','schedule','','yellow');
   return `${S.warnings.length?notice(n(S.warnings.length)+' avisos de lectura. Consulta Configuración.','alert'):''}<div class="layouts topcards">${feature}${downloadCard()}</div>
     <div class="layouts">${panel('Listas recientes',listTable(recent,false),btn('go','Ver todas','next','lists','link reverse'))}
     <div class="stack">${panel('Estado de las listas',status)}<section class="panel"><div class="title quickTitle"><h2>Acciones rápidas</h2></div>${links}</section></div></div>`;

@@ -19,10 +19,12 @@ jobs:
           for script in *.sh app/*.sh; do bash -n "$script"; done
           node tests/test_ui.cjs
           python3 tests/fixture.py "$RUNNER_TEMP/library"
-          MUSIC_DIR="$RUNNER_TEMP/library" BIND_IP=127.0.0.1 bash instalar.sh
+          CON_SPOTDL=true MUSIC_DIR="$RUNNER_TEMP/library" BIND_IP=127.0.0.1 bash instalar.sh
           docker compose config --quiet
           docker compose exec -T compas python -c "import os; assert os.statvfs('/music').f_flag & os.ST_RDONLY"
           docker compose exec -T compas spotify-manager --list
+          docker compose exec -T compas spotdl --version
+          docker compose exec -T compas ffmpeg -version | head -n 1
       - name: Instalar Chromium para las pruebas
         run: |
           python3 -m pip install playwright

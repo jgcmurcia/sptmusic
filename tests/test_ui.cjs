@@ -19,7 +19,7 @@ const lib={
 };
 function allScreens(){
   run('S='+JSON.stringify(lib));
-  for (const section of ['home','lists','copy','music','time','settings','catalog','broken']) {
+  for (const section of ['home','lists','copy','music','time','settings','catalog','broken','downloads']) {
     run("page='"+section+"';tab='';render()");
     assert.ok(querySelector('#body').innerHTML.length>25);
     for(const k of ['#head','#body','#sidebar']){
@@ -27,6 +27,7 @@ function allScreens(){
     }
   }
   for(const name of ['same','shared','copies'])run("page='copy';tab='"+name+"';render()");
+  for (const name of ['recent','logs','sync'])run("page='downloads';tab='"+name+"';render()");
   run("inventory();merge();textEditor('test.m3u','abc','manual','0')");
 }
 allScreens();
