@@ -1,0 +1,48 @@
+name: Docker y navegador
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', '.github/workflows/test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validar plantillas, scripts y contenedor
+        run: |
+          for script in *.sh app/*.sh; do bash -n "$script"; done
+          node tests/test_ui.cjs
+          python3 tests/fixture.py "$RUNNER_TEMP/library"
+          MUSIC_DIR="$RUNNER_TEMP/library" BIND_IP=127.0.0.1 bash instalar.sh
+          docker compose config --quiet
+          docker compose exec -T compas python -c "import os; assert os.statvfs('/music').f_flag & os.ST_RDONLY"
+          docker compose exec -T compas spotify-manager --list
+      - name: Instalar Chromium para las pruebas
+        run: |
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+      - name: Probar escritorio y móvil en modo lectura
+        run: python3 tests/browser.py
+      - name: Probar la escritura, el historial y los reintentos
+        run: |
+          bash permisos.sh escritura
+          python3 tests/browser.py --write
+      - name: Guardar capturas de la biblioteca de prueba
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: interfaz
+          path: test-results/*.png
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Registro y limpieza
+        if: always()
+        run: |
+          docker compose logs --tail 80 compas
+          docker compose down
