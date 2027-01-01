@@ -184,7 +184,7 @@ function guide(){
   modal('Conectar tus archivos',`<div class="stack">
     <h3>1. Añade el estado de spotDL</h3><p>Guarda los ficheros .spotdl y los registros de tu consola en <code>datos/importados</code>. El nombre de cada archivo .spotdl indica la carpeta de música.</p>
     <h3>2. Elige el origen</h3><p>Para recuperar archivos propios, coloca una copia en <code>datos/entrada</code> siguiendo la ruta de la biblioteca. Tiene prioridad sobre el motor.</p><p>Para pistas propias o de dominio público, instala el motor opcional con <code>CON_SPOTDL=true bash instalar.sh</code> y autoriza cada identificador en <code>datos/permitidos.txt</code>, uno por línea. No se descargan URL de una M3U.</p>
-    <h3>3. Revisa antes de programar</h3><p>Habilita la escritura con <code>bash permisos.sh escritura</code>, analiza otra vez y revisa las pendientes. El motor no sustituye archivos existentes.</p>
+    <h3>3. Revisa antes de programar</h3><p>Si estás en modo de solo lectura, habilita la escritura con <code>bash permisos.sh escritura</code>, analiza otra vez y revisa las pendientes. El motor no sustituye archivos existentes.</p>
     </div>`);
 }
 
@@ -227,7 +227,14 @@ function duplicates(){
 }
 function settings(){
   const cfg=S.settings;
-  return `<div class="stack"><section class="panel pad"><h2>Biblioteca local</h2><dl class="settings"><dt>Carpeta del servidor</dt><dd>${esc(cfg.root)}</dd><dt>Volumen Docker</dt><dd>/music · ${cfg.writable?'Lectura y edición de listas':'Solo lectura'}</dd><dt>Prefijos reconocidos</dt><dd>${esc(['/music',...cfg.aliases].join(' · '))}</dd><dt>Análisis ligero</dt><dd>${cfg.hours?'Al arrancar y cada '+cfg.hours+' h':'Solo al arrancar'}</dd><dt>Última lectura</dt><dd>${fmt(S.time)}</dd><dt>Caché de audio</dt><dd>${n(S.pending)} archivos pendientes de comparar</dd></dl>${notice('La configuración se lee al iniciar el contenedor. Cambia las rutas y el intervalo en .env. Para cambiar el acceso a la música, usa permisos.sh en el servidor.')}<div class="actions">${btn('deep','Verificar audio','shield')}${btn('inventory','Generar inventario','lists')}${btn('csv','Informe CSV','download')}</div></section>${panel('Avisos de lectura · '+n(S.warnings.length),S.warnings.length?groups(S.warnings,x=>esc(x)):empty('Sin avisos de lectura'))}</div>`;
+  const access=`<section class="panel pad">
+    <div class="spread phone"><h2>Permisos de la biblioteca</h2>${chip(cfg.writable?'Escritura habilitada':'Solo lectura',cfg.writable?'green':'gray')}</div>
+    <p class="gap">El contenedor utiliza UID ${esc(cfg.uid)} y GID ${esc(cfg.gid)}. Los permisos pueden variar entre carpetas.</p>
+    ${cfg.writable?`<div class="row phone gap"><div class="grow">${folders('.','probeFolder')}</div>${btn('probe','Probar escritura','shield','','outline')}</div>
+    <p class="note gap">La prueba utiliza archivos temporales. Las listas y la música permanecen intactas.</p>
+    <div id="probeResult" role="status" aria-live="polite"></div>`:`<p class="note gap">Para activar la escritura, ejecuta <code>bash permisos.sh escritura</code> en el servidor.</p>`}
+    </section>`;
+  return `<div class="stack">${access}<section class="panel pad"><h2>Biblioteca local</h2><dl class="settings"><dt>Carpeta del servidor</dt><dd>${esc(cfg.root)}</dd><dt>Volumen Docker</dt><dd>/music · ${cfg.writable?'Lectura y escritura':'Solo lectura'}</dd><dt>Prefijos reconocidos</dt><dd>${esc(['/music',...cfg.aliases].join(' · '))}</dd><dt>Análisis ligero</dt><dd>${cfg.hours?'Al arrancar y cada '+cfg.hours+' h':'Solo al arrancar'}</dd><dt>Última lectura</dt><dd>${fmt(S.time)}</dd><dt>Caché de audio</dt><dd>${n(S.pending)} archivos pendientes de comparar</dd></dl>${notice('La configuración se lee al iniciar el contenedor. Cambia las rutas y el intervalo en .env. Para cambiar el acceso a la música, usa permisos.sh en el servidor.')}<div class="actions">${btn('deep','Verificar audio','shield')}${btn('inventory','Generar inventario','lists')}${btn('csv','Informe CSV','download')}</div></section>${panel('Avisos de lectura · '+n(S.warnings.length),S.warnings.length?groups(S.warnings,x=>esc(x)):empty('Sin avisos de lectura'))}</div>`;
 }
 function renderBody(){
   let x='';
@@ -298,8 +305,8 @@ function textEditor(path,text,mode,rev){
   modal(cat?'Editar catálogo':create?'Nueva lista':file(path),`<div class="stack">${fields}<p class="note wrap">${note}</p><label>Importar texto desde un archivo<input id="import" type="file" accept=".txt,.m3u,.m3u8"></label><label>${cat?'playlists.txt':'Contenido de la lista'}<textarea spellcheck="false" id="text">${esc(text)}</textarea></label>${cat?btn('defaults','Cargar plantilla de ejemplo','catalog'):''}</div>`,closeBtn()+btn('planText','Revisar cambios','check','','primary'));
   copyPlan={mode,path,rev};
 }
-function folders(selected){
-  return `<label>Carpeta<select id="folder">${S.folders.map(p=>`<option value="${esc(p)}" ${p===selected?'selected':''}>${p==='.'?'Toda la biblioteca':esc(p)}</option>`).join('')}</select></label>`;
+function folders(selected,id='folder'){
+  return `<label>Carpeta<select id="${id}">${S.folders.map(p=>`<option value="${esc(p)}" ${p===selected?'selected':''}>${p==='.'?'Toda la biblioteca':esc(p)}</option>`).join('')}</select></label>`;
 }
 function inventory(selected){
   modal('Inventario local',`<div class="stack">${folders(selected||'.')}<p>Se incluyen las subcarpetas y se ordenan las rutas por nombre. El archivo termina en <b>.local.m3u</b> y se mantiene separado de la lista ordenada.</p></div>`,closeBtn()+btn('planInventory','Ver inventario','lists','','primary'));
@@ -363,6 +370,19 @@ async function refresh(){
 }
 async function action(a,v,target){
   switch(a){
+    case 'probe':{
+      const selector=$('#probeFolder'),output=$('#probeResult');
+      selector.disabled=target.disabled=true;
+      output.textContent='Comprobando permisos…';
+      try{
+        const check=await api('probe',{folder:selector.value});
+        output.innerHTML=`<div class="gap">${notice((check.folder==='.'?'Raíz':check.folder)+' · '+check.message,check.ok?'':'alert')}</div>`;
+        output.dataset.ok=String(check.ok);
+      }catch(err){
+        output.textContent=err.message;
+      }finally{selector.disabled=target.disabled=false}
+      break;
+    }
     case 'theme':{
       const root=document.documentElement;
       const dark=root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;
@@ -459,6 +479,7 @@ document.addEventListener('input',e=>{
   if(el.id==='dquery'||el.id==='dfilter'){if(el.id==='dquery')dq=el.value;else df=el.value;dn=0;detailRows()}
 });
 document.addEventListener('change',async e=>{
+  if(e.target.id==='probeFolder'){$('#probeResult').replaceChildren();delete $('#probeResult').dataset.ok}
   if(e.target.id!=='import'||!e.target.files[0])return;
   try{
     const f=e.target.files[0];if(f.size>8388608)throw Error('Archivo demasiado grande.');

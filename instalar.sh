@@ -3,7 +3,17 @@ set -Eeuo pipefail
 umask 077
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 source ./comun.sh
-case "${1:-}" in ''|--portainer|--preparar) ;; *) fallar 'Uso: bash instalar.sh [--portainer|--preparar]' ;; esac
+modo=compose
+acceso=
+for opcion in "$@"; do
+  case "$opcion" in
+    --portainer) modo=portainer ;;
+    --preparar) modo=preparar ;;
+    --lectura) acceso=true ;;
+    --escritura) acceso=false ;;
+    *) fallar 'Uso: bash instalar.sh [--portainer|--preparar] [--escritura|--lectura]' ;;
+  esac
+done
 [[ "$(id -u)" != 0 ]] || fallar 'Ejecuta el instalador con tu usuario habitual con acceso a Docker, sin sudo.'
 if [[ ! -e .env ]]; then
   biblioteca="${MUSIC_DIR:-/srv/music}"
@@ -29,7 +39,7 @@ WEB_PORT=${WEB_PORT:-8787}
 MUSIC_DIR=$biblioteca
 MUSIC_MOUNT=${MUSIC_MOUNT:-}
 DATA_DIR=$raiz/datos
-MUSIC_READ_ONLY=true
+MUSIC_READ_ONLY=${acceso:-false}
 SCAN_HOURS=12
 M3U_PREFIXES=
 EOF
@@ -37,6 +47,7 @@ fi
 # Evitar que variables heredadas cambien el montaje configurado sin que se vea en .env.
 unset APP_UID APP_GID BIND_IP WEB_PORT MUSIC_DIR DATA_DIR MUSIC_READ_ONLY SCAN_HOURS M3U_PREFIXES
 MUSIC_MOUNT="$(variable MUSIC_MOUNT)" comprobar_musica "$(variable MUSIC_DIR)"
+if [[ -n "$acceso" ]]; then configurar_acceso "$acceso"; fi
 datos="$(variable DATA_DIR)"
 [[ "$datos" == "$(pwd -P)/datos" && ! -L "$datos" ]] || fallar 'Revisa DATA_DIR en .env. Debe ser la carpeta datos de este proyecto.'
 mkdir -p -- "$datos/home" "$datos/backups" "$datos/entrada" "$datos/sync" "$datos/logs" "$datos/importados"
@@ -69,11 +80,11 @@ if [[ ! -e "$datos/playlists.txt" ]]; then
   chmod 600 "$datos/playlists.txt"
 fi
 printf 'Clave local guardada en %s/clave. Para verla, usa cat datos/clave\n' "$datos"
-[[ "${1:-}" != --preparar ]] || exit 0
+[[ "$modo" != preparar ]] || exit 0
 docker compose version >/dev/null || fallar 'Hace falta Docker con el complemento Compose v2.'
 docker compose config -q
-docker build --build-arg "INCLUDE_SPOTDL=${CON_SPOTDL:-false}" --tag sptmusic:1.1.0 .
-if [[ "${1:-}" == --portainer ]]; then
+docker build --build-arg "INCLUDE_SPOTDL=${CON_SPOTDL:-false}" --tag sptmusic:1.1.1 .
+if [[ "$modo" == portainer ]]; then
   docker compose config | sed '/^name: /d' > portainer.yml
   printf 'Imagen construida en este host. Usa portainer.yml en Stacks de Portainer, en este mismo Docker Standalone.\n'
 else

@@ -2,7 +2,7 @@ name: Docker y navegador
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', '.github/workflows/test.yml']
+    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +21,8 @@ jobs:
           python3 tests/fixture.py "$RUNNER_TEMP/library"
           CON_SPOTDL=true MUSIC_DIR="$RUNNER_TEMP/library" BIND_IP=127.0.0.1 bash instalar.sh
           docker compose config --quiet
-          docker compose exec -T compas python -c "import os; assert os.statvfs('/music').f_flag & os.ST_RDONLY"
+          docker compose exec -T compas python -c "import os; assert not os.statvfs('/music').f_flag & os.ST_RDONLY"
+          docker compose exec -T compas python -c "import os; from access import probe; from pathlib import Path; assert os.geteuid()!=0 and probe(Path('/music'),'.', True)['ok']"
           docker compose exec -T compas spotify-manager --list
           docker compose exec -T compas spotdl --version
           docker compose exec -T compas ffmpeg -version | head -n 1
@@ -30,11 +31,15 @@ jobs:
           python3 -m pip install playwright
           python3 -m playwright install --with-deps chromium
       - name: Probar escritorio y móvil en modo lectura
-        run: python3 tests/browser.py
+        run: |
+          bash permisos.sh lectura
+          docker compose exec -T compas python -c "import os; assert os.statvfs('/music').f_flag & os.ST_RDONLY"
+          python3 tests/browser.py
       - name: Probar la escritura, el historial y los reintentos
         run: |
           bash permisos.sh escritura
           python3 tests/browser.py --write
+          test -z "$(find "$RUNNER_TEMP/library" -name '.spt-probe-*' -print -quit)"
       - name: Guardar capturas de la biblioteca de prueba
         if: always()
         uses: actions/upload-artifact@v4

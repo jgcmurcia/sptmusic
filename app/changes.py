@@ -40,7 +40,7 @@ def atomic(path, content, expected=None, mode=0o600):
             if expected is None:
                 os.link(tmp, path)
             else:
-                require(digest(read_regular(path)) == expected, 'Archivo modificado fuera de Compás. Vuelve a abrirlo.')
+                require(digest(read_regular(path)) == expected, 'Archivo modificado fuera de SPT Music. Vuelve a abrirlo.')
                 os.replace(tmp, path)
         finally:
             tmp.unlink(missing_ok=True)

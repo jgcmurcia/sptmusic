@@ -3,11 +3,12 @@ from pathlib import Path
 import os
 import sys
 from changes import Changes
+from access import configured_write
 from library import Index, require
 
 
 def regenerate(folder):
-    require(os.getenv('MUSIC_READ_ONLY', 'true').lower() == 'false', 'Música en solo lectura.')
+    require(configured_write(), 'Música en solo lectura.')
     idx = Index(Path(os.environ['MUSIC_ROOT']), Path(os.environ['STATE_ROOT']), [])
     changes = Changes(idx, True)
     body = dict(mode='inventory', path=f'{folder}/{folder}.local.m3u')

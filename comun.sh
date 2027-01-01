@@ -12,11 +12,20 @@ comprobar_musica() {
   fi
   [[ -r "$biblioteca" && -x "$biblioteca" ]] || fallar "No se puede leer $biblioteca con el usuario actual."
 }
+configurar_acceso() {
+  local valor="$1"
+  if grep -q '^MUSIC_READ_ONLY=' .env; then
+    sed -i "s/^MUSIC_READ_ONLY=.*/MUSIC_READ_ONLY=$valor/" .env
+  else
+    printf '\nMUSIC_READ_ONLY=%s\n' "$valor" >> .env
+  fi
+}
 verificar() {
   local intento
   for intento in {1..30}; do
     if docker compose exec -T compas python -c "from urllib.request import urlopen; assert urlopen('http://127.0.0.1:8787/healthz',timeout=2).read()==b'ok'" >/dev/null 2>&1; then
       printf 'SPT Music responde en http://%s:%s\n' "$(variable BIND_IP)" "$(variable WEB_PORT)"
+      docker compose exec -T compas python /app/access.py
       docker compose exec -T compas python /app/resumen.py --espera 10
       return
     fi

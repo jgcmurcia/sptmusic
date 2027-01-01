@@ -31,9 +31,9 @@ with sync_playwright() as pw:
         p.set_viewport_size({'width':w,'height':h})
         for tab in ['lists','music','copy','broken','time','settings','catalog','downloads','home']:
             go(tab)
-            if tab in ('downloads','home'):
+            if tab in ('downloads','home','copy'):
                 p.screenshot(path=dest/f'{tab}-{w}.png',full_page=w>815,animations='disabled')
-                if w==390:
+                if w==390 and tab in ('home','downloads'):
                     assert p.locator('#sidebar').bounding_box()['x'] < -200
                     act('go','downloads' if tab=='home' else 'home','#dock')
                     act('go',tab,'#dock')
@@ -41,12 +41,20 @@ with sync_playwright() as pw:
     act('theme',container='#sidebar')
     p.screenshot(path=dest/'oscuro.png',full_page=True,animations='disabled')
     act('theme',container='#sidebar')
+    go('settings')
+    if write:
+        p.select_option('#probeFolder', 'Luz de enero')
+        act('probe')
+        p.wait_for_selector('#probeResult[data-ok=true]')
+    else:
+        assert not p.locator('[data-act=probe]').count()
     go('lists')
     p.fill('#query','enero')
     p.locator('tbody tr').first.click()
     act('transform','clean')
     p.wait_for_selector('[data-act=export]')
     if write:
+        p.screenshot(path=dest/'limpieza.png',animations='disabled')
         act('apply')
         p.wait_for_selector('dialog',state='hidden')
         go('time')
@@ -67,6 +75,9 @@ with sync_playwright() as pw:
     act('schedule',container='#head')
     p.wait_for_selector('#cron')
     if write:
+        p.set_viewport_size({'width':390,'height':844})
+        p.screenshot(path=dest/'horario-390.png',animations='disabled')
+        p.set_viewport_size({'width':1440,'height':1000})
         p.fill('#cron','15 4 * * *')
         act('saveCron')
         p.wait_for_selector('dialog',state='hidden')

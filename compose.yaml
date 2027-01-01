@@ -1,6 +1,6 @@
 services:
   compas:
-    image: sptmusic:1.1.0
+    image: sptmusic:1.1.1
     pull_policy: never
     restart: unless-stopped
     init: true
@@ -9,7 +9,7 @@ services:
       LOCAL_TZ: "${LOCAL_TZ:-Europe/Madrid}"
       SPOTDL_FORMAT: "${SPOTDL_FORMAT:-mp3}"
       HOST_MUSIC: "${MUSIC_DIR:?Falta MUSIC_DIR}"
-      MUSIC_READ_ONLY: "${MUSIC_READ_ONLY:-true}"
+      MUSIC_READ_ONLY: "${MUSIC_READ_ONLY:-false}"
       SCAN_HOURS: "${SCAN_HOURS:-12}"
       M3U_PREFIXES: "${M3U_PREFIXES:-}"
     ports:
@@ -18,7 +18,7 @@ services:
       - type: bind
         source: "${MUSIC_DIR:?Falta MUSIC_DIR}"
         target: /music
-        read_only: ${MUSIC_READ_ONLY:-true}
+        read_only: ${MUSIC_READ_ONLY:-false}
         bind:
           create_host_path: false
       - type: bind

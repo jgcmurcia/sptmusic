@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from aiohttp import web
 
 from changes import Changes
+from access import configured_write, mount_allows_write, probe
 from downloads import Downloads, last_logs
 from library import CAT, DEFAULT_MUSIC, Index, MAX_SIZE, read_regular, require, stamp
 
@@ -29,6 +30,7 @@ class Service:
         self.data.mkdir(parents=True, exist_ok=True, mode=0o700)
         require(len(password) >= 12, 'La clave de acceso debe tener al menos 12 caracteres.')
         self.password = hashlib.sha256(password.encode()).digest()
+        writable = writable and mount_allows_write(self.music)
         self.aliases, self.writable, self.hours = aliases, writable, hours
         self.sessions, self.failed = {}, []
         self.idx, self.task, self.timer = None, None, None
@@ -83,7 +85,7 @@ class Service:
     def snapshot(self):
         ed = self.editor()
         return dict(**ed.idx.summary, downloads=self.downloads.snapshot(ed.idx), catalog=ed.detail(CAT), history=ed.history(),
-                    settings=dict(writable=self.writable, root=self.aliases[0] if self.aliases else str(self.music),
+                    settings=dict(writable=self.writable, uid=os.geteuid(), gid=os.getegid(), root=self.aliases[0] if self.aliases else str(self.music),
                                   hours=self.hours, aliases=self.aliases), version=self.version)
 
     async def schedule(self):
@@ -205,6 +207,10 @@ async def api(request):
             return respond(await asyncio.to_thread(s.editor().detail, request.query['path']))
         if action == 'defaults':
             return respond({'text': (ASSETS.parent / 'defaults.txt').read_text(encoding='utf-8')})
+    elif action == 'probe':
+        folder = body.get('folder', '.')
+        require(s.idx and isinstance(folder, str) and folder in s.idx.folders, 'Carpeta no indexada.')
+        return respond(await asyncio.to_thread(probe, s.music, folder, s.writable))
     elif action == 'configure':
         require(not s.status()['busy'], 'Espera al final de la operación.')
         result = s.downloads.configure(body)
@@ -255,6 +261,6 @@ if __name__ == '__main__':
     aliases = [os.getenv('HOST_MUSIC', DEFAULT_MUSIC)]
     aliases.extend(a for a in os.getenv('M3U_PREFIXES', '').split('|') if a)
     svc = Service(os.getenv('MUSIC_ROOT', '/music'), data, password, aliases,
-                  os.getenv('MUSIC_READ_ONLY', 'true').lower() == 'false', max(0, int(os.getenv('SCAN_HOURS', '12'))))
+                  configured_write(), max(0, int(os.getenv('SCAN_HOURS', '12'))))
     web.run_app(make_app(svc), host=os.getenv('LISTEN', '0.0.0.0'), port=int(os.getenv('PORT', '8787')),
                 access_log=None, print=lambda msg: print(msg, flush=True))

@@ -13,7 +13,7 @@ MUSIC_MOUNT="$(variable MUSIC_MOUNT)" comprobar_musica "$(variable MUSIC_DIR)"
 if [[ "$valor" == false && ! -w "$(variable MUSIC_DIR)" ]]; then
   printf 'Aviso: comprueba los permisos del usuario en la carpeta de cada lista.\n' >&2
 fi
-sed -i "s/^MUSIC_READ_ONLY=.*/MUSIC_READ_ONLY=$valor/" .env
+configurar_acceso "$valor"
 docker compose config -q
 if [[ "${2:-}" == --portainer ]]; then
   docker compose config | sed '/^name: /d' > portainer.yml
