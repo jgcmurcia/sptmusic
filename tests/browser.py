@@ -117,9 +117,15 @@ with sync_playwright() as pw:
         p.locator('.review-card').nth(1).locator('.pick-group').check()
         p.locator('.review-card').nth(1).locator('.version-tile').nth(1).click()
         assert p.locator('.review-card').nth(1).locator('.kept').inner_text().startswith('MP3')
+        p.wait_for_selector('#toast',state='hidden')
+        p.locator('.review-config').evaluate('(el) => window.scrollBy(0,el.getBoundingClientRect().top-20)')
         p.screenshot(path=dest/'comparar.png',animations='disabled')
         p.set_viewport_size({'width':390,'height':844})
         assert p.evaluate('document.documentElement.scrollWidth') <= 390
+        p.locator('.review-search').evaluate('(el) => window.scrollBy(0,el.getBoundingClientRect().top-24)')
+        first=p.locator('.review-card').first
+        assert first.bounding_box()['y'] >= p.locator('#reviewTools').bounding_box()['y']
+        assert first.locator('.kept').bounding_box()['x'] < first.locator('.version-tile').nth(1).bounding_box()['x']
         p.screenshot(path=dest/'comparar-movil.png',animations='disabled')
         p.locator('.review-card').nth(2).locator('[data-act=reviewOne]').click()
         p.get_by_text('1 grupo ·',exact=False).first.wait_for()
@@ -127,11 +133,13 @@ with sync_playwright() as pw:
         p.wait_for_selector('dialog',state='hidden')
         expect(p.locator('.review-card')).to_have_count(2)
         expect(p.locator('.pick-group:checked')).to_have_count(2)
+        expect(p.locator('.review-card').nth(1).locator('.kept')).to_contain_text('MP3')
         act('clearReview')
         p.fill('#query','Maqueta')
         p.locator('#pickAll').click()
         p.fill('#query','')
         assert p.locator('.pick-group:checked').count()==1
+        assert p.locator('#pickAll').evaluate('(el) => el.indeterminate')
         p.locator('#pickAll').click()
         assert p.locator('.pick-group:checked').count()==2
         act('reviewBatch')
@@ -151,6 +159,7 @@ with sync_playwright() as pw:
         act('reviewBatch')
         p.wait_for_selector('#ackTrash')
         assert p.locator('[data-act=commitReview]').is_disabled()
+        expect(p.locator('dialog')).to_contain_text('Confirmo el traslado')
         p.check('#ackTrash')
         act('commitReview')
         p.wait_for_selector('dialog',state='hidden')
