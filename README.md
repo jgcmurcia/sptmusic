@@ -1,0 +1,155 @@
+# SPT Music
+
+[![Docker y navegador](https://github.com/jgcmurcia/sptmusic/actions/workflows/test.yml/badge.svg)](https://github.com/jgcmurcia/sptmusic/actions/workflows/test.yml)
+
+Gestor local de música y listas M3U/M3U8 con interfaz en español, apariencia clara y oscura, navegación móvil y seguimiento de spotDL. El primer arranque monta la música en **solo lectura**. El catálogo, la caché, la programación y las copias viven en un directorio aparte.
+
+**[Instalación](#instalación) · [Descargas y cron](#descargas-y-cron) · [Portainer](#portainer-como-alternativa-de-despliegue) · [Biblioteca](#qué-hacer-en-la-primera-revisión)**
+
+## Instalación
+
+Se necesita Linux, Git, Bash, un usuario normal con acceso a Docker Compose v2 y una carpeta de música existente. La construcción requiere acceso a los registros de imágenes y paquetes. El análisis local funciona sin Internet.
+
+```bash
+git clone https://github.com/jgcmurcia/sptmusic.git
+cd sptmusic
+MUSIC_DIR=/ruta/real/de/musica bash instalar.sh
+cat datos/clave
+```
+
+Sustituye el valor de `MUSIC_DIR` por la ruta del servidor. El instalador comprueba que exista, genera una clave aleatoria y un archivo `.env`, construye `sptmusic:1.1.0`, ejecuta las pruebas e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
+
+El puerto inicial es **8787**. Se usa la IPv4 privada de salida o, cuando no se detecta, `127.0.0.1`. Revisa la dirección en la consola. Para elegir la interfaz, el puerto o una raíz de montaje que deba estar disponible, añade `BIND_IP`, `WEB_PORT` y `MUSIC_MOUNT` en la primera instalación. En un disco externo conviene indicar el punto de montaje.
+
+```bash
+MUSIC_MOUNT=/mnt/disco MUSIC_DIR=/mnt/disco/musica BIND_IP=127.0.0.1 WEB_PORT=8787 bash instalar.sh --preparar
+```
+
+El modo `--preparar` permite revisar `.env` antes de construir. Si ya existe, se respetan sus ajustes. Para actualizar, haz una copia de `datos` y de `.env`, ejecuta `git pull --ff-only` y repite el instalador con las opciones de motor que uses. La actualización conserva los datos y reinicia la sesión.
+
+El acceso web es HTTP con clave y sesión de 24 horas. Úsalo en tu red de confianza. Si usas un proxy HTTPS, conserva la cabecera Host original y sirve la aplicación desde la raíz de un subdominio. Para limitar el puerto al propio servidor configura `BIND_IP=127.0.0.1`. No abras el puerto directamente a Internet.
+
+## Descargas y cron
+
+**Descargas → Playlists** compara los registros de sincronización de spotDL con los archivos locales. El porcentaje cuenta apariciones por lista y considera disponible un archivo de tamaño mayor que cero con el mismo título y artista en la carpeta esperada. Revisa las diferencias de nombres, formatos, artistas múltiples y caracteres especiales antes de interpretar una ausencia. Los inventarios locales no permiten descubrir pistas que nunca llegaron a descargarse sin una lista de referencia.
+
+**Descargas → Registros de spotDL** muestra los contadores de los últimos 12 registros de la consola y se actualiza cada seis segundos mientras está abierto. Es un resumen de mensajes. Los errores repetidos pueden corresponder a una misma pista. **Actividad** guarda los resultados de la cola y muestra los 100 eventos más recientes.
+
+### Conectar un catálogo y un estado anterior
+
+Al instalar, `CATALOGO` señala el archivo de listas y `ESTADO_ANTERIOR` una carpeta que contenga `sync/` y `logs/`. Puedes dejar las dos variables sin definir. La importación copia el estado para consulta, sin modificar los originales ni reemplazar copias existentes.
+
+```bash
+MUSIC_DIR=/ruta/real/de/musica \
+CATALOGO="$HOME/scripts/playlists.txt" \
+ESTADO_ANTERIOR="$HOME/scripts/.spotify-manager" \
+CON_SPOTDL=true bash instalar.sh
+```
+
+También puedes copiar los archivos `.spotdl` y `*_spotdl_*.log` a `datos/importados/` y pulsar **Analizar biblioteca**. El archivo `Viaje.spotdl` se asocia a la carpeta `Viaje/`. Los archivos activos de `datos/sync/` tienen prioridad sobre los importados con el mismo nombre. Se reconocen el objeto JSON con `songs` y las listas JSON de canciones. La plantilla esperada de la consola es `Título - Artista.extensión`.
+
+### Recuperar solo lo que falta
+
+1. Revisa **Pendientes**. Una ruta rota con una coincidencia local se deja para reparación. Las URL, los archivos ya existentes y los identificadores ambiguos se excluyen del proceso automático.
+2. Para utilizar una copia propia coloca el archivo en `datos/entrada/` con la ruta relativa de destino. Por ejemplo, `datos/entrada/Viaje/Tema.wav` cubrirá `Viaje/Tema.wav` si la pista falta. Se copia sin eliminar el original.
+3. Para el motor opcional instala con `CON_SPOTDL=true bash instalar.sh`. Esto añade spotDL y FFmpeg. Para autorizar **solo pistas propias o de dominio público**, añade cada ID de pista de 22 caracteres a `datos/permitidos.txt`, uno por línea. El panel muestra los ID que lee del fichero de sincronización. Una dirección en una M3U no autoriza una descarga. La carpeta de entrada tiene prioridad sobre el motor.
+4. Si necesitas escribir, ejecuta `bash permisos.sh escritura` y entra de nuevo. Analiza la biblioteca y prueba **Reintentar** con una pista. El proceso comprueba otra vez el disco antes de escribir y nunca sustituye un archivo presente.
+5. Abre **Programar**. El cron empieza desactivado. Elige la frecuencia, el número de intentos y el tamaño del lote. La configuración persiste en `datos/descargas.sqlite3`.
+
+| Expresión | Ejecución en la zona configurada |
+| --- | --- |
+| `0 4 * * *` | Cada día a las 04:00 |
+| `0 */6 * * *` | Cada seis horas a partir de medianoche |
+| `30 5 * * 0` | Domingos a las 05:30 |
+| `15 3 * * 1-5` | De lunes a viernes a las 03:15 |
+
+El programador integrado utiliza cinco campos numéricos con listas, rangos y pasos. La zona inicial es `Europe/Madrid`. No requiere crontab en el host. No recupera ejecuciones perdidas si el contenedor estuvo apagado u ocupado durante todo el minuto. En el cambio de hora de otoño se evita duplicar el mismo minuto local.
+
+Cada tanda se ejecuta en serie, con límites iniciales de 10 pistas y 3 intentos fallidos por destino. Se puede detener el lote o reintentar una pista pausada manualmente. El límite por archivo es 512 MiB y el tiempo máximo del proceso de spotDL son 10 minutos. Si el servicio está en solo lectura el cron queda inactivo. Si había un horario guardado antes de cambiar a lectura, vuelve a aplicarse al recuperar escritura.
+
+## Portainer como alternativa de despliegue
+
+Ejecuta estos dos comandos desde la carpeta del repositorio, en el mismo host Docker Standalone que administra Portainer.
+
+```bash
+MUSIC_DIR=/ruta/real/de/musica CON_SPOTDL=true bash instalar.sh --portainer
+cat datos/clave
+```
+
+El primero construye la imagen, prepara los datos y crea `portainer.yml` con las rutas absolutas y los valores del servidor. No arranca una segunda instancia. En **Stacks → Add stack**, asigna el nombre `compas`, pega el contenido de ese YAML y despliega. La imagen ya está en el host, por lo que debes dejar desactivada la opción de forzar su descarga. Usa un único método de despliegue por biblioteca.
+
+Para cambiar el montaje desde esta modalidad, ejecuta `bash permisos.sh escritura --portainer` o `bash permisos.sh lectura --portainer` y sustituye el YAML del stack por el recién generado. Vuelve a desplegar el stack.
+
+## Qué hacer en la primera revisión
+
+1. En **Biblioteca** compara el número de archivos y listas con lo que esperas. Revisa los avisos de **Configuración** antes de quitar entradas.
+2. En **Duplicados → Entradas** revisa repeticiones dentro de una misma lista. **Exportar ZIP** genera copias limpias en las subcarpetas originales, únicamente de las listas compatibles con repeticiones. No incluye música. Extrae el ZIP aparte para revisarlo. Cambiar la ubicación de una lista altera la base de sus rutas relativas.
+3. En **Listas iguales** comprueba si coinciden también el orden y las apariciones. En **Compartidas** puedes ver pistas usadas en varias listas y en sus inventarios. Compartir una canción entre listas es normal.
+4. Activa **Verificar audio** para comparar archivos del mismo tamaño mediante SHA-256. Se leen los candidatos y se guarda una caché local según dispositivo, inodo, tamaño y marcas temporales. Las copias exactas se muestran aparte. Los enlaces físicos al mismo inodo no suman espacio extra. Esta comparación no identifica otros formatos, etiquetas diferentes o dos grabaciones que suenan igual.
+5. En **Rutas rotas**, abre la lista para revisar sugerencias. **Reparar rutas** solo prepara cambios con una coincidencia por ruta sin distinguir mayúsculas o por nombre único. Verifica cada sugerencia, especialmente si el nombre es genérico. **Quitar rotas** quita todas las referencias marcadas como perdidas de esa lista, incluso las que tienen sugerencia. Primero comprueba los volúmenes y los prefijos.
+6. **Archivos de audio** permite buscar por nombre y filtrar los archivos vacíos, sin lista o en varias listas. **Informe CSV** reúne las incidencias de la biblioteca para abrirlas en una hoja de cálculo.
+
+## Editar, combinar y recuperar listas
+
+- Abre cualquier lista y elige **Editar** para reordenar líneas, añadir pistas o quitar entradas. Se muestran los cambios antes de confirmar. Puedes descargar el resultado en UTF-8 aunque el volumen sea de solo lectura.
+- **Nueva lista** permite escribir o importar una lista. El destino es una ruta relativa a la raíz de música, por ejemplo `Rock/Favoritas.m3u8`. La carpeta debe existir.
+- **Combinar** crea un archivo nuevo con referencias locales sin duplicar, en el orden mostrado. Conserva el primer bloque `#EXTINF` y adapta las rutas al directorio de destino. Las listas con referencias externas, rotas o con directivas especiales se excluyen.
+- **Inventario local** incluye el audio de una carpeta y sus subcarpetas, ordenado por nombre. Los destinos son `Carpeta/Carpeta.local.m3u` y, para la raíz, `Biblioteca.local.m3u`. Se mantiene el archivo principal por separado. Navidrome puede mostrar ambos como listas distintas.
+- El panel jamás ofrece borrar archivos de audio. Al habilitar la escritura, el volumen de Docker pasa a lectura y escritura y se aplican los permisos Unix de tu usuario. El editor modifica listas M3U y M3U8. La cola solo crea archivos ausentes. Los motores opcionales de la consola operan por separado.
+
+Para permitir guardar listas con el despliegue de Compose, ejecuta lo siguiente.
+
+```bash
+bash permisos.sh escritura
+```
+
+Para volver al montaje protegido, ejecuta `bash permisos.sh lectura`. Ambos comandos recrean el contenedor e invalidan la sesión. La configuración, el catálogo y las copias se conservan.
+
+Cada sustitución desde el panel guarda los bytes anteriores en `datos/backups`. La escritura se realiza mediante un archivo temporal en el mismo directorio y un reemplazo atómico. Si cambian las listas o el resultado calculado después de la vista previa se rechaza la operación. **Historial → Ver copia** permite comprobar y restaurar una versión. Las creaciones no tienen una versión anterior. Los procesos ajenos al panel pueden cambiar archivos sin dejar historial. Conserva una copia independiente de la música y del directorio `datos`.
+
+## Rutas y catálogo del script
+
+| Ajuste | Valor de partida | Uso |
+| --- | --- | --- |
+| LOCAL_TZ | `Europe/Madrid` | Zona horaria del cron |
+| SPOTDL_FORMAT | `mp3` | Extensión para las nuevas pistas del manifiesto |
+| MUSIC_MOUNT | Vacío | Punto de montaje que debe existir al instalar o cambiar permisos |
+| MUSIC_DIR | `/srv/music` | Carpeta del host que se monta en `/music` |
+| DATA_DIR | `datos` dentro del proyecto, en ruta absoluta | Montaje `/data` con clave, catálogo, caché y copias |
+| APP_UID / APP_GID | Usuario y grupo del instalador | Permisos dentro del contenedor |
+| MUSIC_READ_ONLY | `true` | Montaje de música protegido |
+| WEB_PORT | `8787` | Puerto publicado en la dirección BIND_IP |
+| SCAN_HOURS | `12` | Intervalo de análisis ligero. El valor cero deja el análisis al inicio y el manual |
+| M3U_PREFIXES | Vacío | Otras raíces absolutas separadas por una barra vertical |
+
+Se reconocen las rutas relativas al M3U, las absolutas con la raíz del host, `/music` y las URI locales `file://`. Para listas antiguas que empiecen por otras rutas equivalentes, configura por ejemplo `M3U_PREFIXES=/antiguo/spotify|Z:/Musica/spotify` en `.env`. Cada prefijo debe corresponder a la raíz exacta del volumen. Usa barras normales. Vuelve a crear el servicio tras cambiar ajustes con `docker compose up -d --force-recreate` o regenera el YAML de Portainer.
+
+En la primera instalación se copia `$HOME/scripts/playlists.txt` a `datos/playlists.txt` si existe. Puedes indicar otro archivo con la variable `CATALOGO`. A partir de ahí el panel y la consola usan la nueva copia. El archivo antiguo no se sincroniza. Si está vacío, importa tu archivo desde **Catálogo Spotify → Editar catálogo** o carga la plantilla de ejemplo. Comprueba el resultado antes de guardarlo.
+
+El catálogo acepta líneas `nombre|URL` y `nombre|URL|carpeta`. Los nombres y las carpetas deben ser únicos. La aplicación avisa de las URL repetidas. Editar el catálogo cambia referencias, sin mover carpetas ni consultar servicios externos.
+
+## Consola y motores opcionales
+
+La imagen principal incluye la consola de Spotify Manager v2, disponible como `spotify-manager`. Los inventarios locales de la consola usan la misma carpeta de copias que el panel y requieren escritura. Las operaciones de consola no muestran la vista previa web.
+
+```bash
+bash consola.sh local --list
+bash consola.sh local --help
+docker compose exec -T compas python /app/resumen.py
+docker compose logs --tail 50 compas
+```
+
+Para abrir el menú original en un contenedor temporal, usa `bash consola.sh local`. También admite `--m3u NOMBRE` y `--m3u-all` para regenerar inventarios de las carpetas configuradas. La consola y el panel comparten el bloqueo de escritura. Después de una operación de consola, pulsa **Analizar biblioteca**.
+
+La consola mantiene las integraciones con spotDL y SpotiFLAC en entornos independientes del panel. Para preparar cada entorno y consultar la ayuda usa `bash consola.sh spotdl --help` o `bash consola.sh spotiflac --help`. La opción `ambos` necesita dependencias compatibles. El primer uso construye una imagen adicional con FFmpeg. Para SpotiFLAC se espera tu propia copia de confianza con `launcher.py` y `requirements.txt` en `$HOME/scripts/spotiflac/SpotiFLAC-Command-Line-Interface`. Puedes cambiar esa ruta con `SPOTIFLAC_REPO`. La copia se monta en solo lectura y solo se usa el fichero de dependencias para la construcción. Si el proyecto necesita ficheros adicionales durante la instalación o escribir dentro de su código, habrá que adaptar esa imagen. La comprobación remota de Git puede no funcionar en un repositorio montado en solo lectura.
+
+Utiliza estos motores exclusivamente para material autorizado. No se incluyen credenciales, archivos de música ni el repositorio externo. No se importan automáticamente estados antiguos de sincronización, que pueden contener rutas absolutas del servidor anterior. Los motores externos mantienen su lógica de escritura y no pasan por el historial del editor web. Haz una copia independiente antes de usarlos. Si cambias de versión del motor, usa `RECONSTRUIR=1` al invocar la consola.
+
+## Límites y comprobaciones
+
+- Archivos M3U de hasta 8 MiB en UTF-8, con o sin BOM, o Windows-1252. Se conservan el formato de texto y los saltos de línea predominantes en las ediciones del servidor. El ZIP de limpieza admite hasta 64 MiB de listas antes de comprimir. Las vistas previas en pantalla muestran las primeras 2.000 líneas por columna.
+- El escáner no sigue enlaces simbólicos. Las URL, las rutas fuera de las raíces conocidas y las entradas no musicales se muestran aparte. Las listas HLS se omiten. Las extensiones de audio se detectan por nombre. El análisis no reproduce las pistas ni comprueba si cada archivo es decodificable.
+- El índice se mantiene en memoria y se reconstruye al iniciar el servicio. Las colecciones muy grandes requieren más memoria en el servidor y en el navegador. La verificación de audio es manual para reducir la actividad de disco.
+- Si falta acceso, comprueba los permisos del UID y GID de `.env`, incluidas las carpetas padre. Para editar se necesita poder crear y renombrar archivos en el directorio. Un reemplazo puede cambiar propietario, ACL o atributos extendidos. Se conservan los bits de permisos Unix normales.
+- Para reproducir las comprobaciones sin Docker usa Python 3.12 con las dependencias de `requirements.txt` y ejecuta `python3 -m unittest discover -s tests -v`. Para las plantillas usa `node tests/test_ui.cjs`. Las pruebas crean archivos ficticios en carpetas temporales.
+- Para detener el despliegue Compose ejecuta `docker compose down`. Los archivos del host permanecen. Para cambiar la clave, sustituye el contenido de `datos/clave` por una clave larga y aleatoria, protege el archivo y reinicia el contenedor.
