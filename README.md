@@ -4,7 +4,7 @@
 
 Organiza tus listas **M3U y M3U8** desde el móvil o el ordenador. Detecta duplicados, repara rutas rotas y compara el estado de spotDL con los archivos del disco. Compara grabaciones en distintos formatos con Chromaprint, actualiza Navidrome y recibe los resultados en Gotify. El panel se ejecuta en tu servidor con Docker.
 
-**[Capturas](#capturas) · [Instalación](#instalación) · [Descubrir y MCP](#listas-y-descubrimiento) · [Duplicados](#comparar-versiones-y-limpiar-por-lotes) · [Huellas](#huellas-de-audio) · [Conexiones](#navidrome-y-gotify) · [Permisos](#permisos-de-escritura) · [Descargas y cron](#descargas-y-cron) · [Portainer](#portainer-como-alternativa-de-despliegue) · [Primera revisión](#qué-hacer-en-la-primera-revisión)**
+**[Capturas](#capturas) · [Instalación](#instalación) · [Catálogo y novedades](#catálogo-de-spotify-y-novedades) · [Descubrir y MCP](#listas-y-descubrimiento) · [Duplicados](#comparar-versiones-y-limpiar-por-lotes) · [Huellas](#huellas-de-audio) · [Conexiones](#navidrome-y-gotify) · [Permisos](#permisos-de-escritura) · [Descargas y cron](#descargas-y-cron) · [Portainer](#portainer-como-alternativa-de-despliegue) · [Primera revisión](#qué-hacer-en-la-primera-revisión)**
 
 ## Capturas
 
@@ -88,7 +88,23 @@ En una instalación de Compose ya actualizada, cambia el acceso sin reconstruir 
 
 ## Listas y descubrimiento
 
-En **Catálogo Spotify**, usa **Añadir playlist** o **Editar** para cambiar el nombre, el enlace o la carpeta de referencia. También puedes marcar varias filas, filtrar y pulsar **Quitar selección**. Las marcas anteriores al filtro siguen activas. La vista previa muestra todo el cambio en `playlists.txt`. Quitar una referencia conserva la música, los archivos M3U y los trabajos que hayas importado antes. El catálogo es local y no modifica tu cuenta de Spotify.
+### Catálogo de Spotify y novedades
+
+En **Catálogo Spotify → Añadir al catálogo**, pega el enlace de Spotify y elige un nombre. La ficha identifica si corresponde a una playlist, un artista, un álbum o una canción. Admite las variantes regionales como `/intl-es/artist/…` y las direcciones con parámetros de uso compartido. Puedes filtrar por tipo y abrir la referencia en Spotify. Guardar la ficha no consulta Spotify ni modifica tu cuenta.
+
+[![Tipos de referencias del catálogo y botón Seguir](docs/imagenes/catalogo15.png)](docs/imagenes/catalogo15.png)
+
+[Ver el catálogo en el móvil](docs/imagenes/catalogo15-movil.png)
+
+- **Editar** permite cambiar el nombre, el enlace o la carpeta de referencia. Los nombres y las carpetas deben ser únicos.
+- **Quitar selección** admite varias filas. Al filtrar se mantienen las marcas anteriores. Revisa la vista previa de `playlists.txt` antes de guardar. Se conservan las carpetas, el audio, las M3U y los trabajos importados.
+- La sincronización de la consola se aplica a playlists. Los otros tipos son referencias del catálogo y se omiten en ese proceso. Puedes crear inventarios si esas carpetas tienen música local.
+
+Para seguir un artista, pulsa **Seguir**, revisa el nombre artístico y confirma **Seguir y consultar**. La aplicación buscará ese nombre en MusicBrainz, incluso si todavía no tienes música del artista. No envía la URL de Spotify, las rutas de archivos ni la biblioteca a MusicBrainz. La consulta puede incluir homónimos y omitir lanzamientos que no estén en el catálogo o que tengan fechas incompletas.
+
+**Novedades** reúne los resultados de los últimos 90 días con fecha y enlace a la ficha. Las publicaciones aparecen como nuevas hasta que pulses **Marcar como leídas**. El botón de seguimiento permite filtrar el catálogo. Las consultas automáticas se activan por artista, comparten el límite de MusicBrainz con Descubrir y reutilizan resultados durante 24 horas. Se comprueba un artista pendiente cada 90 segundos mientras el gestor está libre. Si hay un error se conservan los resultados anteriores y se programa un reintento.
+
+Para detener las consultas elige **Novedades → Dejar de seguir**. Quitar la última referencia de ese artista también elimina su seguimiento. Restaurar el catálogo desde el historial no reactiva el envío del nombre. Puedes volver a autorizarlo con **Seguir**.
 
 Para retirar una lista del disco, abre **Listas M3U → Retirar lista** y revisa el contenido antes de confirmar. Se conserva una copia en los datos persistentes. Para recuperarla ve a **Historial → Ver copia**. Si aparece otra lista con el mismo nombre, se bloquea la recuperación para evitar sobrescribirla.
 
@@ -150,9 +166,13 @@ Desde cualquier M3U compatible, abre **Comparar versiones**. Para revisar una ca
 
 1. Elige la tarjeta que quieras conservar. La propuesta prioriza códecs sin pérdida, con preferencia por FLAC, y el bitrate entre formatos con pérdida. Los datos se leen con FFprobe y se guardan en caché. Los metadatos de un FLAC por sí solos no acreditan la calidad del original.
 2. Pulsa **Revisar grupo** para una única decisión, o usa las casillas y **Revisar** para un lote. Al filtrar, la casilla superior afecta a todos los resultados elegibles, incluidas otras páginas. Los grupos marcados antes de filtrar siguen seleccionados. Revisa el contador total antes de confirmar.
-3. **Solo listas** conserva el primer puesto del grupo y retira las apariciones sobrantes con su etiqueta `#EXTINF`. Nunca mueve audio. En el ámbito de una lista solo se edita esa M3U. Para una carpeta o la biblioteca se editan las listas que contienen tanto la copia elegida como otra del grupo. Los inventarios `.local.m3u` recuerdan la elección para los archivos que sigan sin cambios.
-4. **Listas y disco** actualiza también las demás listas de la biblioteca que contengan el archivo retirado. Ejecuta antes **Huellas de audio → Analizar huellas** o **Verificar audio**. Se exige coincidencia acústica o de contenido para mover archivos y una confirmación adicional. Las huellas son orientativas. Comprueba las pistas y la lista de destinos. Las grabaciones sin datos legibles o con más de tres segundos de diferencia quedan fuera.
-5. **Papelera e historial** permite deshacer el lote completo, incluidas sus listas, siempre que los destinos no hayan cambiado. Deshaz primero los lotes más recientes si comparten listas. Si se interrumpe una operación, comprueba los lotes pendientes antes de continuar.
+3. **Solo listas** puede sustituir una ruta MP3 por el FLAC del mismo nombre y carpeta aunque la lista solo mencione el MP3. Conserva la posición de la primera entrada y retira repeticiones con sus etiquetas asociadas. Los inventarios `.local.m3u` recuerdan la decisión mientras los archivos no cambien. Si seleccionas una M3U, solo se modifica esa lista. Si eliges una carpeta, se revisan las referencias de esa carpeta en todas las M3U. Se muestran las listas omitidas y se conserva todo el audio.
+4. **Listas y disco** actualiza las M3U afectadas en toda la biblioteca y traslada las copias descartadas a la papelera. Para la retirada por lotes, ejecuta antes **Huellas de audio → Analizar huellas** o **Verificar audio**. Se exige coincidencia acústica o de contenido y confirmación de los traslados. Las huellas son orientativas. Revisa las versiones antes de confirmar.
+5. **Solo individual** aparece si las duraciones difieren en más de tres segundos. Las copias podrían ser grabaciones distintas. Ninguna viene preseleccionada. Elige la que quieres conservar y pulsa **Revisar grupo**. La decisión manual permite actuar aunque las huellas no coincidan. Requiere confirmar la diferencia de duración y, si usas la papelera, confirmar además el traslado. Los archivos ilegibles siguen excluidos.
+6. **Revisar cambios** distingue rutas sustituidas, entradas eliminadas, listas afectadas, archivos enviados a papelera y espacio potencialmente recuperable. La papelera sigue ocupando espacio. Cambiar de modo borra las marcas para evitar que una selección de listas pase a retirar audio.
+7. **Papelera e historial** permite deshacer el lote completo mientras los destinos no hayan cambiado. Deshaz primero los lotes más recientes si comparten listas. Si se interrumpe una operación, comprueba los lotes pendientes antes de continuar.
+
+[Ver la selección manual](docs/imagenes/versiones15.png) · [Ver el resumen de cambios](docs/imagenes/impacto15.png)
 
 Los archivos retirados se guardan en `.sptmusic-trash` en la raíz de la música, con extensión `.bin`. Los originales de las listas, las preferencias y el registro de recuperación se guardan en `datos/calidad.sqlite3`. Conserva ambos directorios juntos al hacer copias de seguridad. No hay purga automática y los archivos siguen ocupando espacio. El traslado necesita enlaces físicos y un único sistema de archivos. Una M3U ilegible o una directiva especial afectada puede bloquear la operación para evitar referencias rotas. Solo se gestionan las listas dentro de la biblioteca que ve SPT Music.
 
