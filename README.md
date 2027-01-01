@@ -94,6 +94,10 @@ Para retirar una lista del disco, abre **Listas M3U → Retirar lista** y revisa
 
 ### Recomendaciones por artista
 
+[![Descubrir en escritorio, con artistas relacionados y selección de pistas para crear una M3U](docs/imagenes/descubrir.png)](docs/imagenes/descubrir.png)
+
+[Ver en móvil](docs/imagenes/descubrir-movil.png) · [Ver en escritorio](docs/imagenes/descubrir.png). Capturas de Chromium con una biblioteca de prueba.
+
 1. Abre **Descubrir**. La primera búsqueda usa los nombres con formato `Título - Artista`. Escribe parte de un nombre o selecciona uno de los artistas destacados. Los recuentos se basan en tu colección, no en estadísticas de reproducción.
 2. Si las etiquetas son más fiables, pulsa **Leer etiquetas**. FFprobe se ejecuta con baja prioridad, un archivo cada vez. SQLite conserva las lecturas por versión de archivo. Puedes detener el análisis y reanudarlo. Mientras está en marcha se aplazan otros trabajos. Si un archivo no tiene etiquetas válidas, sigue disponible la interpretación por el nombre.
 3. **Relacionados** muestra artistas y compositores que colaboran o aparecen en las mismas listas y carpetas. Los grupos pequeños tienen más peso. **Crear M3U** propone hasta 20 pistas propias del artista y evita repetir un título y sus intérpretes en varios formatos. Revisa la selección y guarda la M3U en la raíz de la biblioteca para conservar las rutas relativas.
