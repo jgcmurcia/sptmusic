@@ -1,0 +1,40 @@
+services:
+  compas:
+    image: sptmusic:1.1.0
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    user: "${APP_UID:?Falta APP_UID}:${APP_GID:?Falta APP_GID}"
+    environment:
+      LOCAL_TZ: "${LOCAL_TZ:-Europe/Madrid}"
+      SPOTDL_FORMAT: "${SPOTDL_FORMAT:-mp3}"
+      HOST_MUSIC: "${MUSIC_DIR:?Falta MUSIC_DIR}"
+      MUSIC_READ_ONLY: "${MUSIC_READ_ONLY:-true}"
+      SCAN_HOURS: "${SCAN_HOURS:-12}"
+      M3U_PREFIXES: "${M3U_PREFIXES:-}"
+    ports:
+      - "${BIND_IP:-127.0.0.1}:${WEB_PORT:-8787}:8787"
+    volumes:
+      - type: bind
+        source: "${MUSIC_DIR:?Falta MUSIC_DIR}"
+        target: /music
+        read_only: ${MUSIC_READ_ONLY:-true}
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${DATA_DIR:?Falta DATA_DIR}"
+        target: /data
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"

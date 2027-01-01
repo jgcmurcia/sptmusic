@@ -1,0 +1,76 @@
+"""Ejercicio de la interfaz sobre el despliegue efímero de CI."""
+from pathlib import Path
+import sys
+from playwright.sync_api import sync_playwright
+
+dest=Path('test-results')
+dest.mkdir(exist_ok=True)
+errors=[]
+write='--write' in sys.argv
+with sync_playwright() as pw:
+    browser=pw.chromium.launch()
+    p=browser.new_page(viewport={'width':1440,'height':1000}, locale='es-ES')
+    p.on('pageerror',lambda e: errors.append(str(e)))
+    p.set_default_timeout(10000)
+    p.goto('http://127.0.0.1:8787')
+    p.fill('#password', Path('datos/clave').read_text().strip())
+    p.click('form button')
+    p.wait_for_selector('.library-hero')
+    p.screenshot(path=dest/'biblioteca.png',full_page=True)
+
+    def act(a,v=None,container=''):
+        arg=f'[data-val="{v}"]' if v is not None else ''
+        p.locator(f'{container} [data-act="{a}"]'+arg+':visible').first.click()
+
+    def go(s):
+        if p.viewport_size['width']<=815:
+            act('menu',container='#mobile')
+        act('go',s,'#sidebar')
+
+    for w,h in [(390,844),(1090,800),(1440,1000)]:
+        p.set_viewport_size({'width':w,'height':h})
+        for tab in ['lists','music','copy','broken','time','settings','catalog','downloads','home']:
+            go(tab)
+            if tab in ('downloads','home'):
+                p.screenshot(path=dest/f'{tab}-{w}.png',full_page=True)
+            assert p.evaluate('document.documentElement.scrollWidth') <= w,(tab,w)
+    go('lists')
+    p.fill('#query','enero')
+    p.locator('tbody tr').first.click()
+    act('transform','clean')
+    p.wait_for_selector('[data-act=export]')
+    if write:
+        act('apply')
+        p.wait_for_selector('dialog',state='hidden')
+        go('time')
+        act('restore')
+        act('apply')
+        p.wait_for_selector('dialog',state='hidden')
+    else:
+        assert not p.locator('[data-act=apply]').count()
+        act('close',container='.title')
+    go('lists')
+    act('merge')
+    p.locator('.source:enabled').nth(0).check()
+    p.locator('.source:enabled').nth(1).check()
+    act('planMerge')
+    p.wait_for_selector('[data-act=export]')
+    act('close',container='.title')
+    go('downloads')
+    act('schedule',container='#head')
+    p.wait_for_selector('#cron')
+    if write:
+        p.fill('#cron','15 4 * * *')
+        act('saveCron')
+        p.wait_for_selector('dialog',state='hidden')
+        p.get_by_text('Vuelta.wav', exact=True).first.wait_for()
+        act('retry',container='#head')
+        act('confirmRetry')
+        p.wait_for_function("document.querySelector('#progress').hidden && !document.body.innerText.includes('Vuelta.wav') && !document.querySelector('dialog').open")
+        act('tab','recent')
+        p.get_by_text('Recuperada desde local', exact=False).first.wait_for()
+    else:
+        act('close',container='.title')
+    assert not errors,errors
+    browser.close()
+    print('Flujos de escritorio, móvil y descargas correctos',write)

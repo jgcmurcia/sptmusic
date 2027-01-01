@@ -1,0 +1,358 @@
+"""Estado local de spotDL y reintentos de material propio. Ninguna URL se toma de las M3U."""
+from collections import Counter, defaultdict
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import sqlite3
+import stat
+import subprocess
+import tempfile
+from threading import Event
+
+from changes import lock
+from library import Index, digest, fold, read_regular, require, safe_path, stamp, valid_rel
+from schedule import Schedule
+
+TRACK = re.compile('[a-zA-Z0-9]{22}')
+FMT = {'mp3','m4a','opus','ogg','flac','wav'}
+DEFAULT = {'enabled': False, 'cron': '0 4 * * *', 'limit': 10, 'attempts': 3}
+MAX_BYTES = 512 * 1024**2
+
+
+def track_id(song):
+    value = song.get('song_id') or song.get('id')
+    if isinstance(value, str) and TRACK.fullmatch(value):
+        return value
+    m = re.fullmatch(r'(?:https://open\.spotify\.com/track/|spotify:track:)([a-zA-Z0-9]{22})(?:\?.*)?',
+                     str(song.get('url', '')))
+    return m[1] if m else ''
+
+
+def title_artist(song):
+    title = song.get('name') or song.get('title')
+    artist = song.get('artist') or song.get('artists')
+    if isinstance(artist, list):
+        artist = artist[0] if artist else ''
+    if isinstance(artist, dict):
+        artist = artist.get('name')
+    require(all(isinstance(x, str) and x.strip() for x in (title, artist)), 'Falta título o artista.')
+    key = f'{title.strip()} - {artist.strip()}'
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', '-', key)
+
+
+def sync_files(data):
+    active = {}
+    for location in ('importados','sync'):
+        root = data / location
+        if not root.is_dir() or root.is_symlink():
+            continue
+        for p in root.glob('*.spotdl'):
+            if not p.is_symlink() and p.is_file():
+                active[p.stem] = p
+    return active
+
+
+def last_logs(data):
+    # No devolver trazas sin filtrar, cabeceras ni URL potencialmente privadas.
+    files = []
+    for folder in ('logs','importados'):
+        root = data/folder
+        if root.is_symlink():
+            continue
+        for p in root.glob('*spotdl*.log'):
+            try:
+                if not p.is_symlink() and p.is_file():
+                    files.append((p.stat().st_mtime_ns, p))
+            except OSError:
+                continue
+    recent = []
+    for ns, p in sorted(files, reverse=True)[:12]:
+        try:
+            with p.open('rb') as f:
+                length = f.seek(0, 2)
+                f.seek(max(0, length-262144))
+                txt = re.sub(r'\x1b\[[0-9;]*m', '', f.read(262144).decode('utf-8','replace'))
+            failed = sum(bool(re.search('error|failed|not found|no results', l, re.I)) for l in txt.splitlines())
+            ok = len(re.findall(r'(?im)\bdownloaded\b', txt))
+            skip = len(re.findall(r'(?im)\bskipping\b|already exists', txt))
+            label = re.sub(r'^[0-9]{8}T[0-9]{6}_|_spotdl_.*$', '', p.stem)
+            recent.append(dict(time=ns//10**9, name=label, errors=failed, done=ok,
+                               skipped=skip, partial=length>262144))
+        except OSError:
+            continue
+    return recent
+
+
+def allowed(data):
+    try:
+        lines = read_regular(safe_path(data, 'permitidos.txt')).decode('utf-8-sig').splitlines()
+        return {s.strip() for s in lines if TRACK.fullmatch(s.strip())}
+    except (OSError, ValueError):
+        return set()
+
+
+def source(data, key):
+    try:
+        p = safe_path(data, 'entrada/'+key)
+        if p.is_file() and 0 < p.stat().st_size <= MAX_BYTES:
+            return p
+    except (ValueError, OSError):
+        pass
+    return None
+
+
+def inspect_library(idx, fmt):
+    """Solo cuentan como disponibles las pistas que existen y tienen contenido."""
+    pending, manifests, warnings = {}, [], []
+    names = defaultdict(list)
+    for path, (size, _, _) in idx.audio.items():
+        if size:
+            names[fold(str(Path(path).with_suffix('')))].append(path)
+
+    def register(key, origin, song_id='', fix=''):
+        if not valid_rel(key) or Path(key).suffix[1:].lower() not in FMT or len(Path(key).name.encode()) > 255:
+            return
+        rec = pending.setdefault(key, dict(key=key, origins=[], ids=set(), fix=fix))
+        if origin not in rec['origins']:
+            rec['origins'].append(origin)
+        if song_id:
+            rec['ids'].add(song_id)
+
+    for row in idx.summary['missing']:
+        register(row['target'], row['path'], fix=row['fix'])
+    for folder, p in sorted(sync_files(idx.data).items()):
+        try:
+            require(valid_rel(folder) and '/' not in folder, 'Carpeta no válida.')
+            payload = json.loads(read_regular(p).decode('utf-8-sig'))
+            entries = payload.get('songs') if isinstance(payload, dict) else payload
+            require(isinstance(entries, list), 'El archivo no contiene una lista de canciones.')
+            found = invalid = 0
+            for song in entries:
+                try:
+                    require(isinstance(song, dict), 'Entrada incorrecta.')
+                    title = title_artist(song)
+                    stem = folder+'/'+title
+                    key = stem+'.'+fmt
+                    if names.get(fold(stem)):
+                        found += 1
+                    elif len(Path(key).name.encode()) <= 255:
+                        register(key, p.name, track_id(song))
+                    else:
+                        invalid += 1
+                except (ValueError, TypeError):
+                    invalid += 1
+            manifests.append(dict(folder=folder, total=len(entries), found=found, unknown=invalid,
+                                  missing=len(entries)-found-invalid, time=int(p.stat().st_mtime)))
+        except (ValueError, OSError, RecursionError):
+            warnings.append(p.name+' · No se pudo interpretar la sincronización.')
+    return pending, manifests, warnings
+
+
+def publish(src, dest, cancel):
+    """Copia en el mismo volumen. La publicación con enlace falla si ya existe el destino."""
+    require(not src.is_symlink(), 'Origen enlazado.')
+    with src.open('rb') as inp:
+        st = os.fstat(inp.fileno())
+        require(stat.S_ISREG(st.st_mode) and 0 < st.st_size <= MAX_BYTES, 'Archivo no válido o mayor de 512 MiB.')
+        with tempfile.NamedTemporaryFile(dir=dest.parent, prefix='.spt-', delete=False) as tmp:
+            name = Path(tmp.name)
+            try:
+                while block := inp.read(1024**2):
+                    require(not cancel.is_set(), 'Cancelado.')
+                    require(tmp.tell()+len(block) <= MAX_BYTES, 'Archivo demasiado grande.')
+                    tmp.write(block)
+                require(tmp.tell() == st.st_size and os.fstat(inp.fileno()).st_mtime_ns == st.st_mtime_ns,
+                        'El archivo de origen cambió durante la copia.')
+                tmp.flush()
+                os.fchmod(tmp.fileno(), 0o644)
+                os.fsync(tmp.fileno())
+                require(not cancel.is_set(), 'Cancelado.')
+                os.link(name, dest)
+            finally:
+                name.unlink(missing_ok=True)
+
+
+def run_authorized(data, tid, dest, cancel, timeout=600):
+    """Solo IDs individuales de material propio o de dominio público autorizados en el servidor."""
+    require(tid in allowed(data) and TRACK.fullmatch(tid), 'Pista no autorizada.')
+    program = shutil.which('spotdl')
+    require(program, 'Falta el motor spotDL.')
+    fmt = dest.suffix[1:].lower()
+    require(fmt in FMT, 'Formato no compatible.')
+    with tempfile.TemporaryDirectory(dir=data, prefix='.trabajo-') as name:
+        stage = Path(name)
+        args = [program, 'download', 'https://open.spotify.com/track/'+tid,
+                '--output', str(stage/'archivo.{output-ext}'), '--format', fmt,
+                '--threads', '1', '--overwrite','skip']
+        with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, cwd=stage, start_new_session=True) as proc:
+            try:
+                for _ in range(timeout):
+                    if cancel.is_set():
+                        raise ValueError('Cancelado.')
+                    try:
+                        rc = proc.wait(timeout=1)
+                        break
+                    except subprocess.TimeoutExpired:
+                        pass
+                else:
+                    raise ValueError('spotDL superó el tiempo de espera.')
+            finally:
+                if proc.poll() is None:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    proc.wait()
+        require(rc == 0, f'spotDL terminó con código {rc}.')
+        audio = [p for p in stage.glob('*.'+fmt) if p.is_file() and not p.is_symlink()]
+        require(len(audio) == 1, 'spotDL no entregó un único archivo de audio.')
+        publish(audio[0], dest, cancel)
+
+
+class Downloads:
+    def __init__(self, data, writable):
+        self.data, self.writable = data, writable
+        self.tz = os.getenv('LOCAL_TZ','Europe/Madrid')
+        self.fmt = os.getenv('SPOTDL_FORMAT','mp3')
+        require(self.fmt in FMT, 'Formato de spotDL no admitido.')
+        self.cancel = Event()
+        self.current = None
+        self.db = data/'descargas.sqlite3'
+        with self.connect() as db:
+            db.executescript('''
+                CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY, config TEXT, slot TEXT);
+                CREATE TABLE IF NOT EXISTS attempts(path TEXT PRIMARY KEY, tries INTEGER, message TEXT, at INTEGER);
+                CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, at INTEGER, path TEXT, result TEXT,
+                  origin TEXT, message TEXT);
+            ''')
+            db.execute("INSERT OR IGNORE INTO settings VALUES(1,?,'')", (json.dumps(DEFAULT),))
+            self.config = json.loads(db.execute('SELECT config FROM settings').fetchone()[0])
+        self.schedule = Schedule(self.config['cron'],self.tz)
+
+    @contextmanager
+    def connect(self):
+        db = sqlite3.connect(self.db, timeout=5)
+        db.row_factory = sqlite3.Row
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def configure(self, body):
+        cfg = {k: body[k] for k in DEFAULT}
+        require(isinstance(cfg['enabled'],bool), 'Estado no válido.')
+        require(type(cfg['attempts']) is int and 1 <= cfg['attempts'] <= 10, 'Usa de 1 a 10 intentos.')
+        require(type(cfg['limit']) is int and 1 <= cfg['limit'] <= 50, 'Usa de 1 a 50 pistas por lote.')
+        require(not cfg['enabled'] or self.writable, 'Activa la escritura para programar reintentos.')
+        schedule = Schedule(cfg['cron'], self.tz)
+        schedule.next_time(stamp()//60)
+        with self.connect() as db:
+            db.execute('UPDATE settings SET config=?', (json.dumps(cfg),))
+        self.config, self.schedule = cfg, schedule
+        return cfg
+
+    def claim(self, now):
+        if not self.writable or not self.config['enabled']:
+            return False
+        slot = self.schedule.slot(now)
+        if not slot:
+            return False
+        with self.connect() as db:
+            return bool(db.execute('UPDATE settings SET slot=? WHERE slot<?',(slot, slot)).rowcount)
+
+    def snapshot(self, idx):
+        pending, manifests, warnings = inspect_library(idx, self.fmt)
+        permitted = allowed(self.data)
+        engine = bool(shutil.which('spotdl'))
+        with self.connect() as db:
+            tries = {x['path']: dict(x) for x in db.execute('SELECT * FROM attempts')}
+            events = [dict(x) for x in db.execute('SELECT * FROM events ORDER BY id DESC LIMIT 100')]
+        rows = []
+        for key, rec in pending.items():
+            ids = rec.pop('ids')
+            tid = next(iter(ids)) if len(ids) == 1 else ''
+            local = source(self.data, key)
+            last = tries.get(key, {})
+            reason, kind = '', ''
+            if rec['fix']:
+                reason = 'Revisa la ruta sugerida'
+            elif key in idx.audio:
+                reason = 'Existe un archivo vacío'
+            elif local:
+                kind = 'local'
+            elif len(ids)>1:
+                reason = 'Coinciden varios identificadores'
+            elif not tid or tid not in permitted:
+                reason = 'Sin origen autorizado'
+            elif not engine:
+                reason = 'Falta instalar spotDL'
+            else:
+                kind = 'spotDL'
+            if not reason and not self.writable:
+                reason = 'Solo lectura'
+            attempts = last.get('tries',0)
+            status = 'blocked' if reason else ('stopped' if attempts >= self.config['attempts']
+                     else 'failed' if attempts else 'ready')
+            rows.append(dict(**rec, id=digest(key.encode()), trackId=tid, source=kind, status=status,
+                             attempts=attempts, at=last.get('at',0), reason=reason or last.get('message','')))
+        rows.sort(key=lambda x:(x['at'],fold(x['key'])))
+        return dict(rows=rows, manifests=manifests, warnings=warnings, logs=last_logs(self.data),
+                    events=events, config=self.config, zone=self.tz, engine=engine,
+                    counts=dict(Counter(r['status'] for r in rows)),
+                    next=self.schedule.next_time(stamp()//60) if self.config['enabled'] and self.writable else 0)
+
+    def record(self, key, result, origin, message):
+        with self.connect() as db:
+            if result == 'error':
+                db.execute('INSERT INTO attempts VALUES(?,1,?,?) ON CONFLICT(path) DO UPDATE SET '
+                           'tries=tries+1,message=excluded.message,at=excluded.at',(key,message,stamp()))
+            if result == 'ok':
+                db.execute('DELETE FROM attempts WHERE path=?',(key,))
+            db.execute('INSERT INTO events(at,path,result,origin,message) VALUES(?,?,?,?,?)',
+                       (stamp(),key,result,origin,message))
+            db.execute('DELETE FROM events WHERE id <= (SELECT max(id) FROM events)-1000')
+
+    def batch(self, idx, origin, selected, report):
+        require(self.writable,'Música en solo lectura.')
+        with lock(self.data):
+            # Resolver de nuevo para no reutilizar datos anteriores a un cambio en el disco.
+            fresh = Index(idx.root,idx.data,idx.aliases)
+            fresh.run()
+            require(not fresh.incomplete, 'La lectura de la biblioteca ha sido incompleta.')
+            rows = self.snapshot(fresh)['rows']
+            batch = [r for r in rows if (not selected and r['status'] in ('ready','failed')) or
+                     (selected == r['id'] and r['status']!='blocked')][:self.config['limit']]
+            if selected:
+                require(batch,'La pista ya no está disponible para reintentar. Actualiza la cola.')
+            if not batch:
+                self.record('', 'idle', origin, 'No hay pendientes con origen disponible.')
+            try:
+                for i, row in enumerate(batch,1):
+                    if self.cancel.is_set():
+                        break
+                    key = row['key']
+                    self.current = key
+                    report('Recuperando pistas', i, len(batch))
+                    try:
+                        dest = safe_path(idx.root, key)
+                        require(not dest.exists(), 'Ya existe en disco.')
+                        dest.parent.mkdir(parents=True,exist_ok=True)
+                        dest = safe_path(idx.root, key)
+                        if row['source']=='local':
+                            src = source(self.data, key)
+                            require(src, 'El origen ya no está disponible.')
+                            publish(src, dest, self.cancel)
+                        else:
+                            run_authorized(self.data, row['trackId'], dest, self.cancel)
+                        self.record(key,'ok',origin,'Recuperada desde '+row['source'])
+                    except (ValueError, OSError) as exc:
+                        msg = str(exc) if isinstance(exc, ValueError) else (exc.strerror or 'Error de archivo.')
+                        self.record(key,'cancel' if self.cancel.is_set() else 'error',origin,msg)
+            finally:
+                self.current = None

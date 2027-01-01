@@ -1,0 +1,260 @@
+"""SPT Music. Los enlaces de una M3U se tratan como datos y nunca se ejecutan."""
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+import os
+import secrets
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from aiohttp import web
+
+from changes import Changes
+from downloads import Downloads, last_logs
+from library import CAT, DEFAULT_MUSIC, Index, MAX_SIZE, read_regular, require, stamp
+
+ASSETS = Path(__file__).parent / 'static'
+SERVICE = web.AppKey('service', object)
+
+
+class Service:
+    def __init__(self, music, data, password, aliases, writable=False, hours=0):
+        self.music, self.data = Path(music).absolute(), Path(data).absolute()
+        require(self.music.is_dir() and not self.music.is_symlink(), 'No se encuentra el volumen de música.')
+        require(not self.data.is_relative_to(self.music) and not self.music.is_relative_to(self.data),
+                'El estado debe guardarse fuera de la música.')
+        self.data.mkdir(parents=True, exist_ok=True, mode=0o700)
+        require(len(password) >= 12, 'La clave de acceso debe tener al menos 12 caracteres.')
+        self.password = hashlib.sha256(password.encode()).digest()
+        self.aliases, self.writable, self.hours = aliases, writable, hours
+        self.sessions, self.failed = {}, []
+        self.idx, self.task, self.timer = None, None, None
+        self.downloads = Downloads(self.data, writable)
+        self.cron_task = None
+        self.progress = {}
+        self.error = ''
+        self.version = 0
+
+    def status(self):
+        return dict(busy=bool(self.task and not self.task.done()), progress=self.progress,
+                    version=self.version, error=self.error, current=self.downloads.current)
+
+    def report(self, label, count=0, total=0):
+        self.progress = dict(label=label, count=count, total=total)
+
+    def start(self, deep=False, change=None, job=None):
+        require(not self.status()['busy'], 'Ya hay una operación en curso.')
+        self.error = ''
+        self.report('Preparando análisis')
+        if job:
+            require(self.idx and self.writable, 'Activa la escritura para recuperar archivos.')
+            self.downloads.cancel.clear()
+        self.task = asyncio.create_task(self.run(deep, change, job))
+
+    async def run(self, deep, change, job=None):
+        try:
+            if job:
+                self.report('Revisando descargas')
+                await asyncio.to_thread(self.downloads.batch, self.idx, *job, self.report)
+            if change:
+                self.report('Guardando cambios')
+                await asyncio.to_thread(self.editor().apply, change)
+                if change['path'] == CAT:
+                    self.version += 1
+                    return
+            idx = Index(self.music, self.data, self.aliases)
+            await asyncio.to_thread(idx.run, deep, self.report)
+            self.idx = idx
+            self.version += 1
+        except Exception as e:
+            self.error = str(e) or 'Error en la operación.'
+            if not isinstance(e, ValueError):
+                logging.exception('Operación interrumpida')
+        finally:
+            self.progress = {}
+
+    def editor(self):
+        require(self.idx is not None, 'Espera a que termine el análisis.')
+        return Changes(self.idx, self.writable)
+
+    def snapshot(self):
+        ed = self.editor()
+        return dict(**ed.idx.summary, downloads=self.downloads.snapshot(ed.idx), catalog=ed.detail(CAT), history=ed.history(),
+                    settings=dict(writable=self.writable, root=self.aliases[0] if self.aliases else str(self.music),
+                                  hours=self.hours, aliases=self.aliases), version=self.version)
+
+    async def schedule(self):
+        while True:
+            await asyncio.sleep(self.hours * 3600)
+            if not self.status()['busy']:
+                self.start()
+
+    async def cron(self):
+        while True:
+            await asyncio.sleep(10)
+            try:
+                if self.idx and not self.status()['busy'] and self.downloads.claim(stamp()):
+                    self.start(job=('cron', None))
+            except Exception:
+                logging.exception('No se pudo iniciar el lote cron')
+
+    async def startup(self, _):
+        self.start()
+        self.cron_task = asyncio.create_task(self.cron())
+        if self.hours:
+            self.timer = asyncio.create_task(self.schedule())
+
+    async def stop(self, _):
+        self.downloads.cancel.set()
+        if self.cron_task:
+            self.cron_task.cancel()
+            await asyncio.gather(self.cron_task,return_exceptions=True)
+        if self.timer:
+            self.timer.cancel()
+        if self.task:
+            await self.task
+
+    def login(self, value):
+        now = time.monotonic()
+        self.failed = [n for n in self.failed if n > now - 60]
+        require(len(self.failed) < 15, 'Demasiados intentos. Espera un minuto.')
+        if not isinstance(value, str) or not hmac.compare_digest(self.password, hashlib.sha256(value.encode()).digest()):
+            self.failed.append(now)
+            return None
+        self.sessions = {k: v for k, v in self.sessions.items() if v > now}
+        token = secrets.token_urlsafe(32)
+        self.sessions[token] = now + 86400
+        return token
+
+
+def respond(data, status=200):
+    return web.json_response(data, status=status, dumps=lambda x: json.dumps(x, separators=(',', ':')))
+
+
+@web.middleware
+async def headers(request, handler):
+    try:
+        result = await handler(request)
+    except web.HTTPException as e:
+        result = respond({'error': e.reason}, e.status)
+    except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
+        result = respond({'error': str(exc) or 'Petición no válida.'}, 400)
+    result.headers.update({'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+                           'X-Frame-Options': 'DENY', 'Cache-Control': 'no-store',
+                           'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                                                      "img-src 'self' data:; object-src 'none'; "
+                                                      "base-uri 'none'; frame-ancestors 'none'; form-action 'self'"})
+    return result
+
+
+async def static(request):
+    name = request.match_info.get('name', 'index.html')
+    if name not in {'index.html', 'app.css', 'app.js', 'mark.svg', 'ios.css', 'manifest.webmanifest'}:
+        raise web.HTTPNotFound()
+    return web.FileResponse(ASSETS / name)
+
+
+async def health(_):
+    return web.Response(text='ok')
+
+
+async def api(request):
+    s = request.app[SERVICE]
+    action = request.match_info['name']
+    post = request.method == 'POST'
+    body = {}
+    if post:
+        require(request.content_type == 'application/json' and request.headers.get('X-Compas') == '1',
+                'Petición no admitida.')
+        origin = request.headers.get('Origin')
+        if origin:
+            require(urlsplit(origin).netloc.lower() == request.host.lower(), 'Origen no admitido. Revisa Host en el proxy.')
+        body = await request.json()
+        require(isinstance(body, dict), 'Formato no válido.')
+    if post and action == 'login':
+        sid = s.login(body.get('password'))
+        if not sid:
+            return respond({'error': 'Clave incorrecta.'}, 401)
+        res = respond({'ok': True})
+        res.set_cookie('compas', sid, httponly=True, samesite='Strict', secure=request.secure or
+                       request.headers.get('Origin', '').startswith('https://'), max_age=86400)
+        return res
+    token = request.cookies.get('compas', '')
+    if s.sessions.get(token, 0) <= time.monotonic():
+        return respond({'error': 'Inicia sesión.'}, 401)
+    if post and action == 'logout':
+        s.sessions.pop(token, None)
+        res = respond({'ok': True})
+        res.del_cookie('compas')
+        return res
+    if not post:
+        if action == 'status':
+            return respond(s.status())
+        if action == 'logs':
+            return respond({'logs': await asyncio.to_thread(last_logs,s.data)})
+        if action == 'state':
+            return respond(await asyncio.to_thread(s.snapshot))
+        if action == 'clean.zip':
+            content = await asyncio.to_thread(s.editor().cleaned_zip)
+            return web.Response(body=content, content_type='application/zip',
+                                headers={'Content-Disposition': 'attachment; filename="listas-limpias.zip"'})
+        if action == 'detail':
+            return respond(await asyncio.to_thread(s.editor().detail, request.query['path']))
+        if action == 'defaults':
+            return respond({'text': (ASSETS.parent / 'defaults.txt').read_text(encoding='utf-8')})
+    elif action == 'configure':
+        require(not s.status()['busy'], 'Espera al final de la operación.')
+        result = s.downloads.configure(body)
+        s.version += 1
+        return respond(result)
+    elif action == 'retry':
+        tid = body.get('id')
+        require(tid is None or (isinstance(tid, str) and len(tid)==64), 'Identificador incorrecto.')
+        s.start(job=('manual',tid))
+        return respond({'ok': True}, 202)
+    elif action == 'cancel':
+        require(bool(s.downloads.current), 'No hay una recuperación en curso.')
+        s.downloads.cancel.set()
+        return respond({'ok': True})
+    elif action == 'scan':
+        s.start(body.get('deep') is True)
+        return respond({'ok': True}, 202)
+    elif action == 'preview':
+        view, _, _ = await asyncio.to_thread(s.editor().plan, body)
+        return respond(view)
+    elif action == 'apply':
+        s.start(change=body)
+        await asyncio.shield(s.task)
+        if s.error:
+            return respond({'error': s.error}, 409)
+        return respond({'ok': True})
+    raise web.HTTPNotFound()
+
+
+def make_app(service):
+    app = web.Application(client_max_size=MAX_SIZE * 3, middlewares=[headers])
+    app[SERVICE] = service
+    app.router.add_get('/healthz', health)
+    app.router.add_get('/', static)
+    app.router.add_get('/{name}', static)
+    app.router.add_get('/api/{name}', api)
+    app.router.add_post('/api/{name}', api)
+    app.on_startup.append(service.startup)
+    app.on_cleanup.append(service.stop)
+    return app
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    data = Path(os.getenv('STATE_ROOT', '/data'))
+    pwfile = data / 'clave'
+    password = read_regular(pwfile).decode().strip() if pwfile.exists() else ''
+    aliases = [os.getenv('HOST_MUSIC', DEFAULT_MUSIC)]
+    aliases.extend(a for a in os.getenv('M3U_PREFIXES', '').split('|') if a)
+    svc = Service(os.getenv('MUSIC_ROOT', '/music'), data, password, aliases,
+                  os.getenv('MUSIC_READ_ONLY', 'true').lower() == 'false', max(0, int(os.getenv('SCAN_HOURS', '12'))))
+    web.run_app(make_app(svc), host=os.getenv('LISTEN', '0.0.0.0'), port=int(os.getenv('PORT', '8787')),
+                access_log=None, print=lambda msg: print(msg, flush=True))

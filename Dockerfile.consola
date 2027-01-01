@@ -1,0 +1,14 @@
+# Extensión opcional del script original. Se construye de forma independiente de la web.
+FROM sptmusic:1.1.0
+USER root
+ARG CON_SPOTDL=false
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg git \
+    && rm -rf /var/lib/apt/lists/*
+COPY dependencias.txt /tmp/dependencias.txt
+RUN python -m venv /opt/consola && /opt/consola/bin/pip install --no-cache-dir -r /tmp/dependencias.txt \
+    && if [ "$CON_SPOTDL" = true ]; then /opt/consola/bin/pip install --no-cache-dir 'spotdl>=4,<5'; fi \
+    && /opt/consola/bin/pip check
+ENV PATH="/opt/consola/bin:${PATH}"
+USER 1000:1000
+HEALTHCHECK NONE
+CMD ["spotify-manager"]

@@ -1,0 +1,10 @@
+{
+  "name": "SPT Music",
+  "short_name": "SPT Music",
+  "lang": "es",
+  "display": "standalone",
+  "start_url": "/",
+  "background_color": "#f4f4f8",
+  "theme_color": "#f4f4f8",
+  "icons": [{"src":"/mark.svg","type":"image/svg+xml","sizes":"any","purpose":"any"}]
+}

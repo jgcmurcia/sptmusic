@@ -1,0 +1,2 @@
+# Ejemplo de formato. Sustituye el identificador de ejemplo y quita el primer signo de comentario.
+# Favoritas|https://open.spotify.com/playlist/ID|Favoritas
