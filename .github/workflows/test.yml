@@ -65,8 +65,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version="$(docker image inspect sptmusic:1.3.0 --format '{{ index .Config.Labels "org.opencontainers.image.version" }}')"
-          [[ "$version" = "1.3.0" ]]
+          version="$(docker image inspect sptmusic:1.4.0 --format '{{ index .Config.Labels "org.opencontainers.image.version" }}')"
+          [[ "$version" = "1.4.0" ]]
           if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "La versión ya se distribuyó."
             exit 0
@@ -116,4 +116,4 @@ jobs:
           file="sptmusic-$VERSION-linux-amd64.tar.gz"
           gh release create "v$VERSION" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "SPT Music $VERSION" \
-            --notes 'Imagen Docker para Linux amd64 con spotDL, FFmpeg y Chromaprint. Revisión de duplicados por grupos en listas y carpetas, selección individual o por lotes, comparación de formatos y papelera recuperable. La limpieza de listas conserva el audio en disco. Ejecuta `bash instalar.sh --imagen` desde el proyecto actualizado. Para Portainer añade `--portainer`. Las claves se configuran únicamente en tu servidor.'
+            --notes 'Imagen Docker para Linux amd64 con spotDL, FFmpeg y Chromaprint. Catálogo editable, retirada recuperable de M3U y recomendaciones locales por artista. Consultas opcionales a MusicBrainz y OpenRouter con revisión previa. MCP local de solo lectura por stdio. Ejecuta `bash instalar.sh --imagen` desde el proyecto actualizado. Para Portainer añade `--portainer`. Las claves se configuran únicamente en tu servidor.'

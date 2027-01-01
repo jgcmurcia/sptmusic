@@ -141,6 +141,7 @@ class Index:
         self.aliases = sorted({s.replace('\\', '/').rstrip('/') for s in [str(root), '/music', *aliases] if s},
                               key=len, reverse=True)
         self.audio, self.folders, self.lists = {}, {'.'}, {}
+        self.refs = {}
         self.excluded = set()
         self.names, self.paths = defaultdict(list), defaultdict(list)
         self.warnings = []
@@ -330,6 +331,7 @@ class Index:
                              local=key.lower().endswith('.local.m3u'), modified=int(self.lists[key])))
         same = [dict(paths=paths, ordered=len({doc_order[k] for k in paths}) == 1, total=len(tracks))
                 for tracks, paths in sets.items() if len(paths) > 1]
+        self.refs = dict(refs)
         shared = [dict(track=k, paths=sorted(group)) for k, group in refs.items() if len(group) > 1]
         copies, pending = self.compare_files(deep, progress)
         tracks = [dict(path=p, size=info[0], refs=len(refs.get(p, ()))) for p, info in sorted(self.audio.items())]

@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from aiohttp import web
 
 import quality
+from discovery import Discovery
 from changes import Changes
 from acoustic import Acoustic
 from integrations import Integrations, changed, NAMES
@@ -39,6 +40,7 @@ class Service:
         self.sessions, self.failed = {}, []
         self.idx, self.task, self.timer = None, None, None
         self.downloads = Downloads(self.data, writable)
+        self.discovery = Discovery(self.data)
         self.acoustic = Acoustic(self.data)
         self.stop_audio = Event()
         self.listening = False
@@ -55,7 +57,7 @@ class Service:
     def report(self, label, count=0, total=0):
         self.progress = dict(label=label, count=count, total=total)
 
-    def start(self, deep=False, change=None, job=None, acoustic=False, cleanup=None):
+    def start(self, deep=False, change=None, job=None, acoustic=False, cleanup=None, tags=False):
         require(not self.status()['busy'], 'Ya hay una operación en curso.')
         self.error = ''
         self.report('Preparando análisis')
@@ -63,12 +65,16 @@ class Service:
             require(self.idx and self.writable, 'Activa la escritura para recuperar archivos.')
             self.downloads.cancel.clear()
         self.stop_audio.clear()
-        self.listening = acoustic
-        self.task = asyncio.create_task(self.run(deep, change, job, acoustic, cleanup))
+        self.listening = acoustic or tags
+        self.task = asyncio.create_task(self.run(deep, change, job, acoustic, cleanup, tags))
 
-    async def run(self, deep, change, job=None, acoustic=False, cleanup=None):
+    async def run(self, deep, change, job=None, acoustic=False, cleanup=None, tags=False):
         stats = None
         try:
+            if tags:
+                await asyncio.to_thread(self.discovery.scan,self.idx,self.report,self.stop_audio)
+                self.version += 1
+                return
             if job:
                 self.report('Revisando descargas')
                 stats = await asyncio.to_thread(self.downloads.batch, self.idx, *job, self.report)
@@ -84,6 +90,7 @@ class Service:
             idx = Index(self.music, self.data, self.aliases)
             await asyncio.to_thread(idx.run, deep, self.report)
             modified = bool(cleanup or change or (stats and stats['ok']) or changed(self.idx,idx))
+            self.discovery.index = None
             self.idx = idx
             if modified or stats:
                 self.report('Actualizando integraciones')
@@ -161,6 +168,8 @@ class Service:
             return None
         self.sessions = {k: v for k, v in self.sessions.items() if v > now}
         token = secrets.token_urlsafe(32)
+        if len(self.sessions)>=32:
+            self.sessions.pop(next(iter(self.sessions)))
         self.sessions[token] = now + 86400
         return token
 
@@ -175,10 +184,14 @@ async def headers(request, handler):
         result = await handler(request)
     except web.HTTPException as e:
         result = respond({'error': e.reason}, e.status)
-    except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
+    except (OSError, RecursionError):
+        result = respond({'error': 'No se pudo completar la operación. Revisa permisos y datos.'},400)
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
         result = respond({'error': str(exc) or 'Petición no válida.'}, 400)
     result.headers.update({'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
-                           'X-Frame-Options': 'DENY', 'Cache-Control': 'no-store',
+                           'X-Frame-Options': 'DENY', 'Cross-Origin-Resource-Policy': 'same-origin',
+                           'Cross-Origin-Opener-Policy':'same-origin',
+                           'Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=()', 'Cache-Control': 'no-store',
                            'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; "
                                                       "img-src 'self' data:; object-src 'none'; "
                                                       "base-uri 'none'; frame-ancestors 'none'; form-action 'self'"})
@@ -187,7 +200,7 @@ async def headers(request, handler):
 
 async def static(request):
     name = request.match_info.get('name', 'index.html')
-    if name not in {'index.html', 'app.css', 'app.js', 'quality.js', 'mark.svg', 'ios.css', 'manifest.webmanifest'}:
+    if name not in {'index.html', 'app.css', 'app.js', 'quality.js', 'discover.js', 'mark.svg', 'ios.css', 'manifest.webmanifest'}:
         raise web.HTTPNotFound()
     return web.FileResponse(ASSETS / name)
 
@@ -201,12 +214,15 @@ async def api(request):
     action = request.match_info['name']
     post = request.method == 'POST'
     body = {}
+    require(request.headers.get('Sec-Fetch-Site')!='cross-site','Petición de otro sitio bloqueada.')
     if post:
+        if action in ('login','discover','readTags'):
+            request = request.clone(client_max_size=8192)
         require(request.content_type == 'application/json' and request.headers.get('X-Compas') == '1',
                 'Petición no admitida.')
         origin = request.headers.get('Origin')
         if origin:
-            require(urlsplit(origin).netloc.lower() == request.host.lower(), 'Origen no admitido. Revisa Host en el proxy.')
+            require(urlsplit(origin).scheme in ('http','https') and urlsplit(origin).netloc.lower() == request.host.lower(), 'Origen no admitido. Revisa Host en el proxy.')
         body = await request.json()
         require(isinstance(body, dict), 'Formato no válido.')
     if post and action == 'login':
@@ -240,6 +256,13 @@ async def api(request):
             return respond(await asyncio.to_thread(s.editor().detail, request.query['path']))
         if action == 'defaults':
             return respond({'text': (ASSETS.parent / 'defaults.txt').read_text(encoding='utf-8')})
+    elif action == 'discover':
+        require(s.idx and not s.status()['busy'],'Espera a que termine el análisis.')
+        return respond(await s.discovery.request(s.idx,body))
+    elif action == 'readTags':
+        require(s.idx and body.get('confirm') is True,'Confirma la lectura de etiquetas.')
+        s.start(tags=True)
+        return respond({'ok':True},202)
     elif action in ('compare','qualityPreview','qualityApply'):
         require(s.idx and not s.status()['busy'],'Espera a que termine el análisis.')
         if action=='compare':

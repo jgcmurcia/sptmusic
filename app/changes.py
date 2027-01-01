@@ -175,7 +175,7 @@ class Changes:
 
     def _plan(self, body):
         mode, key = body['mode'], body['path']
-        require(mode in ('manual', 'create', 'clean', 'prune', 'fix', 'inventory', 'merge', 'restore', 'catalog'),
+        require(mode in ('manual', 'create', 'clean', 'prune', 'fix', 'inventory', 'merge', 'restore', 'catalog', 'archive'),
                 'Operación no válida.')
         require((mode == 'catalog') == (key == CAT) or mode == 'restore', 'Destino no permitido.')
         raw, doc = self.load(key)
@@ -183,18 +183,25 @@ class Changes:
         before = doc.rev if exists else ''
         if mode in ('create', 'merge'):
             require(not exists, 'Ese nombre ya existe. Elige otro.')
-        elif mode not in ('catalog', 'inventory'):
+        elif mode not in ('catalog', 'inventory', 'restore'):
             require(exists, 'El archivo ya no existe.')
-        if mode in ('manual', 'catalog', 'clean', 'fix', 'prune'):
+        if mode in ('manual', 'catalog', 'clean', 'fix', 'prune', 'archive'):
             require(body.get('rev') == before, 'La lista ha cambiado. Ábrela de nuevo.')
         if mode == 'restore':
             bid = body['id']
             require(isinstance(bid, str) and re.fullmatch(r'\d+-[a-f0-9]{16}', bid), 'Copia no válida.')
             meta = json.loads(read_regular(self.backups / (bid + '.json')))
             require(meta['path'] == key and meta['before'], 'Esta operación no tiene versión anterior.')
+            if meta['mode']=='archive':
+                require(not exists,'Ya hay otra lista en esa ubicación. Se conserva sin sobrescribir.')
+            else:
+                require(exists,'La lista ya no existe.')
             raw_new = read_regular(self.backups / (bid + '.bak'))
             require(digest(raw_new) == meta['before'], 'La copia de seguridad no está íntegra.')
             change = Document(raw_new).text
+        elif mode=='archive':
+            require(before and key in self.idx.lists and key!=CAT,'Selecciona una lista local.')
+            change, raw_new = '', b''
         else:
             if mode in ('manual', 'catalog', 'create'):
                 change = body['text'].replace('\r\n', '\n').replace('\r', '\n').removeprefix('\ufeff')
@@ -214,7 +221,7 @@ class Changes:
         sign = digest(json.dumps([key, mode, before, new_doc.rev], ensure_ascii=True).encode())
         a, b = Counter(doc.text.splitlines()), Counter(change.splitlines())
         result = dict(path=key, mode=mode, before=doc.text, after=change, exists=exists,
-                      revision=before, sign=sign, changed=raw != raw_new,
+                      revision=before, sign=sign, changed=mode=='archive' or raw != raw_new,
                       removed=sum((a - b).values()), added=sum((b - a).values()),
                       canWrite=self.writable or key == CAT)
         if key != CAT:
@@ -244,7 +251,14 @@ class Changes:
                 atomic(self.backups / (bid + '.bak'), raw)
             atomic(self.backups / (bid + '.json'), json.dumps(meta).encode())
             try:
-                atomic(dest, new, plan['revision'] if plan['exists'] else None, mode)
+                if plan['mode']=='archive':
+                    require(body.get('confirmArchive') is True and dest.lstat().st_nlink==1 and
+                            digest(read_regular(dest))==plan['revision'],'Confirma la retirada de la lista actual.')
+                    require(digest(read_regular(self.backups / (bid+'.bak')))==plan['revision'],
+                            'No se pudo verificar la copia de seguridad.')
+                    dest.unlink()
+                else:
+                    atomic(dest, new, plan['revision'] if plan['exists'] else None, mode)
             except Exception:
                 # Si el reemplazo ha pasado y solo falla fsync, conserva el historial.
                 if not dest.exists() or digest(read_regular(dest)) != meta['after']:

@@ -11,6 +11,7 @@ const querySelector = key => {
 };
 const context = vm.createContext({document:{querySelector},console});
 const run = code => vm.runInContext(code,context);
+run(fs.readFileSync(path.join(__dirname, '../app/static/discover.js'), 'utf8'));
 run(src.slice(0,src.indexOf("$('#auth').addEventListener")));
 const lib={
   time:1800000000,settings:{root:'/music',hours:12,aliases:[],writable:false},

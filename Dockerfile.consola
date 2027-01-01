@@ -1,5 +1,5 @@
 # Extensión opcional del script original. Se construye de forma independiente de la web.
-FROM sptmusic:1.3.0
+FROM sptmusic:1.4.0
 USER root
 ARG CON_SPOTDL=false
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg git \

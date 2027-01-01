@@ -6,8 +6,10 @@ const size=b=>{let i=0;while(b>=1024&&i<4){i++;b/=1024}return b.toLocaleString('
 const fmt=t=>new Date(t*1000).toLocaleString('es-ES',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
 const file=p=>p.split('/').pop(), dir=p=>p.includes('/')?p.slice(0,p.lastIndexOf('/')):'Raíz de la biblioteca';
 const label=p=>file(p).replace(/\.m3u8?$/i,'');
-const modes={manual:'Edición manual',clean:'Quitar repetidas',prune:'Quitar rutas rotas',fix:'Reparar rutas',inventory:'Generar inventario',merge:'Combinar listas',create:'Nueva lista',catalog:'Editar catálogo',restore:'Restauración'};
+const modes={archive:'Retirar lista',manual:'Edición manual',clean:'Quitar repetidas',prune:'Quitar rutas rotas',fix:'Reparar rutas',inventory:'Generar inventario',merge:'Combinar listas',create:'Nueva lista',catalog:'Editar catálogo',restore:'Restauración'};
 const icons={
+ discover:'M12 2l2.8 7.2L22 12l-7.2 2.8L12 22l-2.8-7.2L2 12l7.2-2.8z M20 2v4m-2-2h4',
+ trash:'M3 6h18 M9 5V3h6v2 M6 6l1 15h10l1-15 M10 10v7m4-7v7',
  waves:'M3 10v4M7 6v12M11 3v18M15 8v8M19 5v14M23 11v2',
  bell:'M9 20q3 4 6 0M5 10a7 7 0 0 1 14 0v5l2 3H3l2-3z',
  downloads:'M12 3v12m-5-5 5 5 5-5 M4 15v5h16v-5',
@@ -54,15 +56,16 @@ function cover(path){
 }
 let S=null,page='home',tab='',q='',filter='',num=0,detail=null,copyPlan=null,preview=null,toastTimer,loading=false;
 let dq='',df='',dn=0;
-const routes={home:'Biblioteca',downloads:'Descargas',lists:'Listas M3U',music:'Archivos de audio',copy:'Duplicados',broken:'Rutas rotas',catalog:'Catálogo Spotify',time:'Historial',settings:'Configuración'};
+const routes={discover:'Descubrir',home:'Biblioteca',downloads:'Descargas',lists:'Listas M3U',music:'Archivos de audio',copy:'Duplicados',broken:'Rutas rotas',catalog:'Catálogo Spotify',time:'Historial',settings:'Configuración'};
 const totals=()=>[S.docs.length,S.tracks.length,S.repeats.length,S.missing.length];
 function nav(){
   $('#dock').innerHTML=[['home','Inicio'],['lists','Listas'],['downloads','Descargas'],['copy','Duplicados'],['menu','Más']].map(([key,title])=>`<button class="${page===key?'active':''}" ${act(key==='menu'?'menu':'go',key)}>${icon(key)}<span>${title}</span></button>`).join('');
   const item=k=>`<button class="${page===k?'active':''}" ${act('go',k)}><span class="nav-icon ni-${k}">${icon(k)}</span>${routes[k]}${k==='copy'&&S.repeats.length?`<span class="badge yellow">${n(S.repeats.length)}</span>`:k==='broken'&&S.missing.length?`<span class="badge red">${n(S.missing.length)}</span>`:''}</button>`;
-  $('#sidebar').innerHTML=`<div class="brand"><img width="37" src="/mark.svg" alt="">SPT Music</div><nav><div class="navlabel">Mi música</div>${['home','downloads','lists','music','copy','broken'].map(item).join('')}<div class="navlabel">Gestión</div>${['catalog','time','settings'].map(item).join('')}</nav><div class="spacer"></div>${btn('theme','Cambiar apariencia','moon','','navout')}<div class="disk"><div class="row">${dot('#17b280')}<b>Biblioteca local</b></div><small>${esc(S.settings.root)}</small>${chip(S.settings.writable?'Escritura activa':'Solo lectura',S.settings.writable?'yellow':'blue')}</div>${btn('logout','Cerrar sesión','out','','navout')}`;
+  $('#sidebar').innerHTML=`<div class="brand"><img width="37" src="/mark.svg" alt="">SPT Music</div><nav><div class="navlabel">Mi música</div>${['home','discover','downloads','lists','music','copy','broken'].map(item).join('')}<div class="navlabel">Gestión</div>${['catalog','time','settings'].map(item).join('')}</nav><div class="spacer"></div>${btn('theme','Cambiar apariencia','moon','','navout')}<div class="disk"><div class="row">${dot('#17b280')}<b>Biblioteca local</b></div><small>${esc(S.settings.root)}</small>${chip(S.settings.writable?'Escritura activa':'Solo lectura',S.settings.writable?'yellow':'blue')}</div>${btn('logout','Cerrar sesión','out','','navout')}`;
 }
 function header(){
   const titles={
+    discover:'Encuentra artistas en tu música y consulta sus últimos lanzamientos.',
     downloads:'Supervisa spotDL, comprueba los archivos y programa los reintentos.',
     home:`Último análisis · ${fmt(S.time)}`,
     lists:'Consulta, crea y corrige tus listas de reproducción.',
@@ -74,6 +77,7 @@ function header(){
     settings:'Conexiones, permisos y estado del último análisis.'
   };
   const actions={
+    discover:btn('readTags','Leer etiquetas','scan')+btn('showMcp','Conectar MCP','waves','','primary'),
     downloads:btn('schedule','Programar','time')+btn('retry','Reintentar lote','scan','','primary'),
     lists:btn('merge','Combinar','merge')+btn('new','Nueva lista','plus','','primary'),
     music:btn('inventory','Generar inventario','lists','','primary'),
@@ -279,6 +283,7 @@ function settings(){
 function renderBody(){
   let x='';
   if(page==='home')x=home();
+  if(page==='discover')x=Discover.render();
   if(page==='downloads')x=downloadScreen();
   if(page==='lists'){
     const arr=S.docs.filter(d=>has(d.path)&&(!filter||({ok:state(d)==='ok',dup:d.repeated,bad:d.missing,ext:d.external,local:d.local})[filter]));
@@ -290,10 +295,7 @@ function renderBody(){
   }
   if(page==='copy')x=duplicates();
   if(page==='broken')x=notice('Se propone una ruta cuando solo hay una coincidencia por nombre. Confirma la canción en la vista previa. Las URL y rutas fuera de la biblioteca se dejan aparte.')+`<section class="panel">${search({'':'Todas las incidencias',fix:'Con sugerencia',no:'Sin sugerencia'})}${issueRows(S.missing)}</section>`;
-  if(page==='catalog'){
-    const c=S.catalog;
-    x=notice('La copia de playlists.txt se guarda en /data. Puedes editarla aunque la música esté en solo lectura. El panel gestiona referencias y archivos locales.')+(c.error?notice(c.error,'alert'):'')+`<section class="panel">${search()}${c.rows.length?groupPages(c.rows.filter(r=>has(r.name+' '+r.folder+' '+r.url)),r=>`<div class="spread phone"><div><b>${esc(r.name)}</b> ${r.duplicate?chip('URL repetida','yellow'):''}<p>${esc(r.folder)} · ${esc(r.url)}</p></div>${S.folders.includes(r.folder)?btn('inventory','Inventario','lists',r.folder,'outline small'):chip('Carpeta ausente')}</div>`):empty('El catálogo está vacío','Importa playlists.txt o recupera la plantilla de ejemplo.','catalog',btn('config','Importar catálogo','plus'))}</section>`;
-  }
+  if(page==='catalog')x=Catalog.render();
   if(page==='time')x=`<section class="panel">${S.history.length?groupPages(S.history,h=>`<div class="spread phone"><div><b>${esc(h.path==='@catalog'?'playlists.txt':h.path)}</b><p>${fmt(h.time)} · ${modes[h.mode]} · +${h.added} / −${h.removed}</p></div>${h.before?btn('restore','Ver copia','time',h.id,'outline small'):chip('Creación')}</div>`):empty('Aún no hay cambios','Al sustituir una lista o el catálogo, podrás recuperar aquí su contenido anterior.','time')}</section>`;
   if(page==='settings')x=settings();
   $('#body').innerHTML=x;
@@ -338,6 +340,7 @@ function viewDetail(){
     if(d.entries.some(x=>x.fix))actions+=btn('transform','Reparar rutas','','fix');
     if(d.entries.some(x=>x.first))actions+=btn('transform','Quitar repetidas','copy','clean','primary');
   }
+  if(S.settings.writable)actions+=btn('archiveList','Retirar lista','trash',d.path,'outline remove');
   modal(file(d.path),`<p class="wrap">${esc(d.path)} · ${n(d.entries.length)} entradas · ${d.encoding.toUpperCase()}</p>${d.custom?notice('La lista tiene directivas especiales. Usa el editor manual.'):''}${search({'':'Todas las entradas',dup:'Duplicadas',missing:'Rutas rotas',external:'Externas'},true,'Buscar una pista…')}<div id="entries"></div>`,actions);
   detailRows();
 }
@@ -372,11 +375,12 @@ async function plan(data){
   let info=v.exists?'Se guardará una copia de la versión anterior.':'Se creará un archivo nuevo.';
   if(!v.canWrite)info='Música en solo lectura. Puedes descargar el resultado en UTF-8 y revisar los cambios sin modificar el servidor.';
   if(!v.changed)info='El resultado coincide con el contenido actual.';
+  if(v.mode==='archive')info='Se retirará solo la M3U. Podrás recuperarla desde Historial. Se conserva todo el audio.';
   if(v.mode==='prune')info='Se quitarán todas las referencias marcadas como rotas, incluidas las que tengan sugerencias. '+info;
   const stats=v.path==='@catalog'?'':`<p>${n(v.entries)} entradas · ${n(v.repeated)} repetidas · ${n(v.missing)} rotas · ${n(v.external)} externas</p>`;
   const diff=`<div class="split"><div><b>Original · −${n(v.removed)}</b><pre>${marked(v.before,v.after,'minus')}</pre></div><div><b>Resultado · +${n(v.added)}</b><pre>${marked(v.after,v.before,'plus')}</pre></div></div>`;
   let buttons=btn('backPlan','Volver','prev')+btn('export','Descargar','download');
-  if(v.changed&&v.canWrite)buttons+=btn('apply',v.exists?'Guardar cambios':'Crear archivo','check','','primary');
+  if(v.changed&&v.canWrite)buttons+=btn('apply',v.mode==='archive'?'Confirmar retirada':v.exists?'Guardar cambios':'Crear archivo','check','','primary');
   modal(modes[v.mode],`<div class="stack"><b class="wrap">${esc(v.path==='@catalog'?'playlists.txt':v.path)}</b>${stats}${notice(info,v.mode==='prune'?'alert':'')}${diff}</div>`,buttons);
 }
 async function api(name,body){
@@ -386,7 +390,7 @@ async function api(name,body){
   const x=await r.json();if(!r.ok)throw Error(x.error||'No se pudo completar la operación.');return x;
 }
 function showLogin(){
-  S=null;dialog.close();$('#app').hidden=true;$('#login').hidden=false;$('#password').focus();
+  Discover.reset(true);S=null;dialog.close();$('#app').hidden=true;$('#login').hidden=false;$('#password').focus();
 }
 function progress(st){
   let p=st.progress;$('#progress').hidden=!st.busy;
@@ -404,7 +408,7 @@ async function refresh(){
       await new Promise(r=>setTimeout(r,600));
       st=await api('status');
     }while(true);
-    if(st.version){S=await api('state');render()}
+    if(st.version){S=await api('state');Discover.reset();render()}
     if(st.error){
       if(!S)$('#body').innerHTML=empty('No se pudo leer la biblioteca',st.error,'broken',btn('scan','Reintentar','scan'));
       else toast(st.error);
@@ -412,7 +416,11 @@ async function refresh(){
   }finally{loading=false}
 }
 async function action(a,v,target){
+  if(Discover.handles(a))return Discover.action(a,v,target);
   switch(a){
+    case 'editCat':case 'newcat':Catalog.edit(v);break;
+    case 'dropCat':case 'planCat':await Catalog.planChange(a,v);break;
+    case 'archiveList':await plan({mode:'archive',path:detail.path,rev:detail.rev,confirmArchive:true});break;
     case 'connectionGuide':connectionGuide(v);break;
     case 'reload':dialog.close();await refresh();break;
     case 'connectionTest':case 'connectionScan':{
@@ -484,11 +492,6 @@ async function action(a,v,target){
     case 'saveDetail':saveText(file(detail.path),detail.text);break;
     case 'edit':textEditor(detail.path,detail.text,'manual',detail.rev);break;
     case 'new':textEditor('','#EXTM3U\n','create','');break;
-    case 'newcat':modal('Añadir playlist',`<div class="stack"><label>Nombre<input id="catName"></label><label>URL de Spotify<input id="catUrl" placeholder="https://open.spotify.com/playlist/…"></label><label>Carpeta opcional<input id="catFolder" placeholder="Se usará el nombre"></label></div>`,closeBtn()+btn('planCat','Revisar cambios','check','','primary'));break;
-    case 'planCat':{
-      const c=S.catalog,folder=$('#catFolder').value.trim(),row=$('#catName').value.trim()+'|'+$('#catUrl').value.trim()+(folder?'|'+folder:'');
-      await plan({mode:'catalog',path:'@catalog',rev:c.rev,text:c.text+(c.text&&!c.text.endsWith('\n')?'\n':'')+row+'\n'});break;
-    }
     case 'config':textEditor('@catalog',S.catalog.text,'catalog',S.catalog.rev);break;
     case 'defaults':$('#text').value=(await api('defaults')).text;break;
     case 'inventory':inventory(v);break;
@@ -504,7 +507,7 @@ async function action(a,v,target){
       if(['catalog','manual','create'].includes(copyPlan.mode)){
         textEditor(copyPlan.path,copyPlan.text,copyPlan.mode,copyPlan.rev);
         if($('#name'))$('#name').value=copyPlan.path;
-      }else if(['clean','fix','prune'].includes(copyPlan.mode))viewDetail();
+      }else if(['clean','fix','prune','archive'].includes(copyPlan.mode))viewDetail();
       else if(copyPlan.mode==='inventory')inventory(copyPlan.path.includes('/')?dir(copyPlan.path):'.');
       else if(copyPlan.mode==='merge'){
         merge();$('#name').value=copyPlan.path;document.querySelectorAll('.source').forEach(e=>e.checked=copyPlan.paths.includes(e.value));
@@ -538,6 +541,7 @@ document.addEventListener('keydown',e=>{
 });
 document.addEventListener('input',e=>{
   const el=e.target;
+  if(el.id==='artistQuery'){Discover.search(el.value);return}
   if(el.id==='query'||el.id==='filter'){
     if(el.id==='query')q=el.value;else filter=el.value;
     const pos=el.selectionStart;num=0;renderBody();const updated=$('#'+el.id);updated.focus({preventScroll:true});
@@ -546,6 +550,7 @@ document.addEventListener('input',e=>{
   if(el.id==='dquery'||el.id==='dfilter'){if(el.id==='dquery')dq=el.value;else df=el.value;dn=0;detailRows()}
 });
 document.addEventListener('change',async e=>{
+  if(e.target.matches('.cat-pick,#allCats')){Catalog.pick(e.target);return}
   if(e.target.id==='qualityScope'){await Review.scope(e.target.value);return}
   if(e.target.id==='pickAll'||e.target.classList.contains('pick-group')){Review.pick(e.target);return}
   if(e.target.id==='ackTrash'){$('[data-act=commitReview]').disabled=!e.target.checked;return}
