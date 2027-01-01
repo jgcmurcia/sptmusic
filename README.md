@@ -168,6 +168,19 @@ El primero descarga la imagen, prepara los datos y crea `portainer.yml` con las 
 
 Para cambiar el montaje desde esta modalidad, ejecuta `bash permisos.sh escritura --portainer` o `bash permisos.sh lectura --portainer` y sustituye el YAML del stack por el recién generado. Vuelve a desplegar el stack.
 
+### Actualizar la imagen directamente desde Portainer
+
+Si prefieres que el stack descargue la [imagen pública de GHCR](https://github.com/jgcmurcia/sptmusic/pkgs/container/sptmusic), en el YAML generado sustituye únicamente los valores de `image` y `pull_policy` del servicio `compas`. Conserva las rutas absolutas, el usuario y el resto del servicio. Este fragmento muestra dónde están las dos opciones.
+
+```yaml
+services:
+  compas:
+    image: ghcr.io/jgcmurcia/sptmusic:1.2.0
+    pull_policy: always
+```
+
+Para aplicar una versión posterior, revisa sus notas, guarda una copia de los datos, cambia la etiqueta y vuelve a desplegar. La etiqueta `latest` sigue la publicación más reciente. Si vuelves a generar el fichero con los scripts locales, tendrás que volver a elegir el registro en el YAML.
+
 ## Qué hacer en la primera revisión
 
 1. En **Biblioteca** compara el número de archivos y listas con lo que esperas. Revisa los avisos de **Configuración** antes de quitar entradas.
