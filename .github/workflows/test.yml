@@ -65,8 +65,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version="$(docker image inspect sptmusic:1.4.0 --format '{{ index .Config.Labels "org.opencontainers.image.version" }}')"
-          [[ "$version" = "1.4.0" ]]
+          version="$(docker image inspect sptmusic:1.4.1 --format '{{ index .Config.Labels "org.opencontainers.image.version" }}')"
+          [[ "$version" = "1.4.1" ]]
           if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "La versión ya se distribuyó."
             exit 0

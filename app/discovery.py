@@ -21,7 +21,7 @@ from library import digest, entry_path, fold, read_regular, require, safe_path, 
 
 MB = 'https://musicbrainz.org/ws/2/release-group/'
 ROUTER = 'https://openrouter.ai/api/v1/chat/completions'
-CONTACT = 'SPTMusic/1.4.0 (https://github.com/jgcmurcia/sptmusic)'
+CONTACT = 'SPTMusic/1.4.1 (https://github.com/jgcmurcia/sptmusic)'
 DAY = 86400
 MODEL = 'openai/gpt-4.1-mini'
 
@@ -226,6 +226,7 @@ class Discovery:
         self.db = data/'descubrir.sqlite3'
         with closing(sqlite3.connect(self.db)) as con:
             con.executescript("""
+                PRAGMA journal_mode=WAL;
                 CREATE TABLE IF NOT EXISTS tags(sig TEXT PRIMARY KEY, payload TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS cache(id TEXT PRIMARY KEY, at INTEGER, payload TEXT);
                 CREATE TABLE IF NOT EXISTS budget(kind TEXT PRIMARY KEY, since INTEGER, calls INTEGER);
@@ -233,6 +234,7 @@ class Discovery:
 
     def scan(self,idx,report,stop):
         with closing(sqlite3.connect(self.db)) as con, con:
+            pending=0
             for i,(path,(size,sig,_)) in enumerate(idx.audio.items(),1):
                 if stop.is_set():
                     break
@@ -244,13 +246,16 @@ class Discovery:
                 except (OSError,ValueError,subprocess.SubprocessError):
                     meta = {}
                 con.execute('INSERT OR REPLACE INTO tags VALUES(?,?)',(sig,json.dumps(meta)))
-                if i%20==0:
+                pending+=1
+                if pending==20:
                     con.commit()
+                    pending=0
         self.index = None
 
     def build(self,idx):
         with closing(sqlite3.connect(self.db)) as con:
-            cached = {k:json.loads(v) for k,v in con.execute('SELECT sig,payload FROM tags')}
+            current = {row[1] for row in idx.audio.values()}
+            cached = {k:json.loads(v) for k,v in con.execute('SELECT sig,payload FROM tags') if k in current}
         return Artists(idx,cached)
 
     def cache(self,ident):
@@ -273,16 +278,19 @@ class Discovery:
     async def lookup(self,kind,ident,artist,names,conf,known):
         require(not self.remote.locked(),'Ya hay una consulta externa en curso.')
         async with self.remote:
-            self.reserve(kind)
+            await asyncio.to_thread(self.reserve,kind)
             try:
                 today = date.today()
                 raw = await fetch(kind,artist,names,conf,today)
                 items = releases(raw,artist,today) if kind=='news' else suggestions(raw,known)
             except (KeyError,AttributeError,IndexError,TypeError,ValueError,aiohttp.ClientError,OSError,RecursionError):
                 raise ValueError('No se pudo obtener una respuesta válida. Revisa la red, la cuota y el modelo configurado.') from None
-            with closing(sqlite3.connect(self.db)) as con, con:
-                con.execute('DELETE FROM cache WHERE at<=?',(stamp()-DAY,))
-                con.execute('INSERT OR REPLACE INTO cache VALUES(?,?,?)',(ident,stamp(),json.dumps(items)))
+            await asyncio.to_thread(self.save,ident,items)
+
+    def save(self,ident,items):
+        with closing(sqlite3.connect(self.db,timeout=10)) as con, con:
+            con.execute('DELETE FROM cache WHERE at<=?',(stamp()-DAY,))
+            con.execute('INSERT OR REPLACE INTO cache VALUES(?,?,?)',(ident,stamp(),json.dumps(items)))
 
     async def request(self,idx,body):
         action = body.get('action','view')

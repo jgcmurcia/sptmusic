@@ -192,3 +192,47 @@ class Check(unittest.IsolatedAsyncioTestCase):
             res=await post({'name':'Luna'})
             self.assertEqual(res.status,200)
             self.assertNotIn('secret-sample',await res.text())
+
+    async def test_real_http_with_local_providers(self):
+        from aiohttp import web
+        sent=[]
+        self.conf()
+        async def handler(request):
+            self.assertIn('SPTMusic',request.headers['User-Agent'])
+            if request.path=='/mb':
+                self.assertNotIn('Authorization',request.headers)
+                self.assertIn('artistname:"Luna" AND firstreleasedate:',request.query['query'])
+                self.assertNotIn('Privada',str(request.rel_url))
+                sent.append('news')
+                return web.json_response({'release-groups':[{'title':'Azul','id':'0c915010-373b-4bb3-93ca-d35360597b76',
+                    'artist-credit':[{'name':'Luna'}],'primary-type':'Single','first-release-date':date.today().isoformat()}]})
+            self.assertEqual(request.headers['Authorization'],'Bearer secret-sample-01234567')
+            data=await request.json()
+            self.assertNotIn('Privada',str(data))
+            self.assertNotIn('secret-sample',str(data))
+            self.assertEqual(json.loads(data['messages'][1]['content']),context)
+            sent.append('ai')
+            reply={'artists':[{'name':'Estrella','why':'Voces similares'}]}
+            return web.json_response({'choices':[{'message':{'content':json.dumps(reply)}}]})
+        live=web.Application()
+        live.router.add_get('/mb',handler)
+        live.router.add_post('/router',handler)
+        context=(await self.request(name='Luna'))['context']
+        async with TestServer(live) as server:
+            with patch('discovery.MB',str(server.make_url('/mb'))),patch('discovery.ROUTER',str(server.make_url('/router'))):
+                for _ in range(2):
+                    for op in ('news','ai'):
+                        view=await self.request(action=op,context=['Luna'] if op=='news' else context,
+                                                name='Luna',model='test/model',confirm=True)
+                        self.assertEqual(len(view[op]['items']),1)
+                self.assertEqual(sent,['news','ai'])
+
+    async def test_expired_sharing_and_revision(self):
+        import music_mcp
+        v=await self.request(name='Luna')
+        with self.assertRaises(ValueError):
+            await self.request(name='Luna',action='share',confirm=True,context=['Sol'])
+        await self.request(name='Luna',action='share',confirm=True,context=v['context'])
+        with patch('music_mcp.time.time',return_value=10**11):
+            with self.assertRaises(ValueError):
+                music_mcp.read_summary(self.ds.share,'perfil_musical')

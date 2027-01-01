@@ -50,10 +50,10 @@ const Catalog=(()=>{
 })();
 
 const Discover=(()=>{
-  let data=null,asked=false,query='',error='',seq=0,timer;
+  let data=null,asked=false,query='',error='',seq=0,timer,approval=null;
   const handles=a=>['artist','readTags','startTags','artistLoad','artistMix','askArtist','sendArtist','showMcp','revokeMcp'].includes(a);
   function reset(all=false){
-    seq++;clearTimeout(timer);asked=false;data=null;error='';
+    seq++;clearTimeout(timer);approval=null;asked=false;data=null;error='';
     if(all)query='';
   }
   async function load(name='',options={}){
@@ -88,12 +88,13 @@ const Discover=(()=>{
   }
   function render(){
     if(!asked)load();
-    const search=`<div class="tools artist-tools"><label class="search">${icon('search')}<input type="search" id="artistQuery" maxlength="90" value="${esc(query)}" placeholder="Buscar artista o compositor…" aria-label="Buscar artista"></label>${btn('artistLoad','Actualizar','scan','','outline small')}</div>`;
+    const search=`<div class="tools artist-tools"><label class="search">${icon('search')}<input type="search" id="artistQuery" maxlength="90" value="${esc(query)}" placeholder="Buscar artista…" aria-label="Buscar artista"></label>${btn('artistLoad','Actualizar','scan','','outline small')}</div>`;
     if(error)return search+notice(error,'alert');
     if(!data)return search+notice('Organizando tu música…');
     if(!data.focus)return search+empty(data.total?'Sin coincidencias':'Aún no se reconocen artistas',data.total?'Prueba otro nombre.':'Se usa el formato «Título - Artista». Pulsa Leer etiquetas para buscar artistas y compositores dentro de los archivos.','disc');
     const f=data.focus;
-    const choices=data.artists.map(a=>`<button class="artist-chip" aria-pressed="${f.name===a.name}" ${act('artist',a.name)}>${esc(a.name)} <span>${n(a.count)}</span></button>`).join('');
+    const activeFirst=[f,...data.artists.filter(a=>a.name!==f.name)];
+    const choices=activeFirst.map(a=>`<button class="artist-chip" aria-pressed="${f.name===a.name}" ${act('artist',a.name)}>${esc(a.name)} <span>${n(a.count)}</span></button>`).join('');
     const cause=r=>r.joint?n(r.joint)+' en colaboración':n(r.shared)+' coincidencias en listas o carpetas';
     const similar=data.related.map(r=>`<button class="artist-peer" ${act('artist',r.name)}>${cover(r.name)}<span class="grow"><b>${esc(r.name)}</b><small>${cause(r)}</small></span>${icon('next')}</button>`).join('');
     return `<section class="panel discover-top">${search}<div class="artist-strip">${choices}</div><small>${n(data.artists.length)} de ${n(data.matches)} artistas · ${n(data.identified)} archivos identificados · ${n(data.tagged)} por etiqueta</small></section>
@@ -110,6 +111,9 @@ const Discover=(()=>{
   }
   const context=kind=>kind==='news'?[data.focus.name]:data.context;
   function ask(kind){
+    // Una búsqueda que aún esté en curso nunca debe sustituir los nombres de la confirmación.
+    clearTimeout(timer);seq++;approval=null;
+    if(!data?.focus)return;
     if(kind==='ai'&&!data.model){
       modal('Configurar OpenRouter',`<div class="stack"><p>Ejecuta este comando en el servidor e introduce la clave cuando se te pida. Al terminar pulsa Actualizar.</p><pre>docker exec -it sptmusic python /app/openrouter_config.py</pre>${notice('Utiliza una clave con tope de gasto. Máximo 6 consultas por periodo de 24 horas. El modelo elegido debe admitir salidas estructuradas.')}</div>`);
       return;
@@ -117,6 +121,7 @@ const Discover=(()=>{
     const titles={share:'Compartir resumen con MCP',news:'Consultar MusicBrainz',ai:'Consultar OpenRouter'};
     const desc={news:'MusicBrainz recibirá solo el nombre del artista y el intervalo de fechas.',ai:'OpenRouter y el proveedor del modelo recibirán estos nombres. La consulta puede consumir saldo. Modelo '+data.model,
       share:'Sustituye el resumen local durante 24 horas. Incluye estos nombres y los resultados de novedades e IA que ya ves para el artista. No concede escritura.'};
+    approval={name:data.focus.name,query,action:kind,context:[...context(kind)],model:data.model,confirm:true};
     modal(titles[kind],`<div class="stack"><p>${esc(desc[kind])}</p><div class="artist-strip">${context(kind).map(a=>chip(a,'blue')).join('')}</div>${notice('Se excluyen archivos, rutas, claves y listas privadas.')}</div>`,
       closeBtn()+btn('sendArtist',kind==='share'?'Autorizar resumen':'Confirmar consulta','check',kind,'primary'));
   }
@@ -125,20 +130,21 @@ const Discover=(()=>{
     if(a==='startTags'){dialog.close();await api('readTags',{confirm:true});return refresh()}
     if(a==='showMcp')return mcp();
     if(a==='revokeMcp'){await api('discover',{action:'unshare',confirm:true});dialog.close();return load(data?.focus?.name)}
-    if(a==='artistLoad')return load();
-    if(a==='artist'){query='';return load(v)}
+    if(a==='artistLoad'){clearTimeout(timer);return load()}
+    if(a==='artist'){clearTimeout(timer);query='';return load(v)}
     if(a==='artistMix'){
       const name=data.focus.name.replace(/[\\/:*?"<>|]/g,'-');
       textEditor('',data.mix,'create','');$('#name').value='Selección - '+name+'.m3u8';return;
     }
     if(a==='askArtist')return ask(v);
     if(a==='sendArtist'){
+      if(!approval||approval.action!==v)throw Error('Abre de nuevo la vista previa.');
       const id=++seq;
       target.disabled=true;target.textContent='Procesando…';
       try{
-        const reply=await api('discover',{name:data.focus.name,query,action:v,context:context(v),model:data.model,confirm:true});
+        const reply=await api('discover',approval);
         if(id!==seq||!S)return;
-        data=reply;
+        data=reply;approval=null;
         if(target.isConnected)dialog.close();
         if(page==='discover')renderBody();
         if(v==='share')toast('Resumen disponible para MCP durante 24 horas.');

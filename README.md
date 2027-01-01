@@ -4,7 +4,7 @@
 
 Organiza tus listas **M3U y M3U8** desde el móvil o el ordenador. Detecta duplicados, repara rutas rotas y compara el estado de spotDL con los archivos del disco. Compara grabaciones en distintos formatos con Chromaprint, actualiza Navidrome y recibe los resultados en Gotify. El panel se ejecuta en tu servidor con Docker.
 
-**[Capturas](#capturas) · [Instalación](#instalación) · [Duplicados](#comparar-versiones-y-limpiar-por-lotes) · [Huellas](#huellas-de-audio) · [Conexiones](#navidrome-y-gotify) · [Permisos](#permisos-de-escritura) · [Descargas y cron](#descargas-y-cron) · [Portainer](#portainer-como-alternativa-de-despliegue) · [Primera revisión](#qué-hacer-en-la-primera-revisión)**
+**[Capturas](#capturas) · [Instalación](#instalación) · [Descubrir y MCP](#listas-y-descubrimiento) · [Duplicados](#comparar-versiones-y-limpiar-por-lotes) · [Huellas](#huellas-de-audio) · [Conexiones](#navidrome-y-gotify) · [Permisos](#permisos-de-escritura) · [Descargas y cron](#descargas-y-cron) · [Portainer](#portainer-como-alternativa-de-despliegue) · [Primera revisión](#qué-hacer-en-la-primera-revisión)**
 
 ## Capturas
 
@@ -37,7 +37,7 @@ En este ejemplo, las dos codificaciones de una señal de prueba obtuvieron un 97
 
 ## Instalación
 
-En Linux **amd64** puedes instalar la [imagen Docker 1.4.0](https://github.com/jgcmurcia/sptmusic/releases/tag/v1.4.0) sin compilar. Incluye spotDL, FFmpeg y Chromaprint. Se necesitan Git, Bash, curl, Docker Compose v2, un usuario normal con acceso a Docker y una carpeta de música existente. El análisis local funciona sin Internet después de instalar.
+En Linux **amd64** puedes instalar la [imagen Docker 1.4.1](https://github.com/jgcmurcia/sptmusic/releases/tag/v1.4.1) sin compilar. Incluye spotDL, FFmpeg y Chromaprint. Se necesitan Git, Bash, curl, Docker Compose v2, un usuario normal con acceso a Docker y una carpeta de música existente. El análisis local funciona sin Internet después de instalar.
 
 ```bash
 git clone https://github.com/jgcmurcia/sptmusic.git
@@ -48,9 +48,9 @@ cat datos/clave
 
 Sustituye el valor de `MUSIC_DIR` por la ruta del servidor. Las instalaciones nuevas permiten **lectura y escritura** en esa carpeta. Para empezar en solo lectura añade `--lectura`.
 
-El instalador comprueba la carpeta, genera una clave aleatoria y un archivo `.env`, carga `sptmusic:1.4.0` e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
+El instalador comprueba la carpeta, genera una clave aleatoria y un archivo `.env`, carga `sptmusic:1.4.1` e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
 
-- **Imagen precompilada.** La opción `--imagen` intenta descargar `ghcr.io/jgcmurcia/sptmusic:1.4.0`. Si el registro requiere autenticación o falla, descarga la misma imagen desde GitHub Releases, verifica su suma SHA-256 y la importa con Docker. Deja espacio temporal para el archivo comprimido.
+- **Imagen precompilada.** La opción `--imagen` intenta descargar `ghcr.io/jgcmurcia/sptmusic:1.4.1`. Si el registro requiere autenticación o falla, descarga la misma imagen desde GitHub Releases, verifica su suma SHA-256 y la importa con Docker. Deja espacio temporal para el archivo comprimido.
 - **Compilación local.** Para compilar en el host omite `--imagen`. Se incluyen FFmpeg y Chromaprint. Añade `CON_SPOTDL=true` delante de `bash instalar.sh` para incorporar también spotDL. Durante la construcción se ejecutan las pruebas.
 - **Actualización.** Si ya tienes una instalación, conserva una copia de `.env` y `datos/`, entra en la carpeta del proyecto y ejecuta `git pull --ff-only` seguido de `bash instalar.sh --imagen`. Los ajustes de acceso se mantienen y tendrás que volver a iniciar sesión.
 
@@ -85,6 +85,54 @@ En una instalación de Compose ya actualizada, cambia el acceso sin reconstruir 
 | --- | --- |
 | Lectura y escritura | `bash permisos.sh escritura` |
 | Solo lectura | `bash permisos.sh lectura` |
+
+## Listas y descubrimiento
+
+En **Catálogo Spotify**, usa **Añadir playlist** o **Editar** para cambiar el nombre, el enlace o la carpeta de referencia. También puedes marcar varias filas, filtrar y pulsar **Quitar selección**. Las marcas anteriores al filtro siguen activas. La vista previa muestra todo el cambio en `playlists.txt`. Quitar una referencia conserva la música, los archivos M3U y los trabajos que hayas importado antes. El catálogo es local y no modifica tu cuenta de Spotify.
+
+Para retirar una lista del disco, abre **Listas M3U → Retirar lista** y revisa el contenido antes de confirmar. Se conserva una copia en los datos persistentes. Para recuperarla ve a **Historial → Ver copia**. Si aparece otra lista con el mismo nombre, se bloquea la recuperación para evitar sobrescribirla.
+
+### Recomendaciones por artista
+
+1. Abre **Descubrir**. La primera búsqueda usa los nombres con formato `Título - Artista`. Escribe parte de un nombre o selecciona uno de los artistas destacados. Los recuentos se basan en tu colección, no en estadísticas de reproducción.
+2. Si las etiquetas son más fiables, pulsa **Leer etiquetas**. FFprobe se ejecuta con baja prioridad, un archivo cada vez. SQLite conserva las lecturas por versión de archivo. Puedes detener el análisis y reanudarlo. Mientras está en marcha se aplazan otros trabajos. Si un archivo no tiene etiquetas válidas, sigue disponible la interpretación por el nombre.
+3. **Relacionados** muestra artistas y compositores que colaboran o aparecen en las mismas listas y carpetas. Los grupos pequeños tienen más peso. **Crear M3U** propone hasta 20 pistas propias del artista y evita repetir un título y sus intérpretes en varios formatos. Revisa la selección y guarda la M3U en la raíz de la biblioteca para conservar las rutas relativas.
+4. **Novedades** consulta [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API/Search/ReleaseGroupSearch) bajo confirmación, por nombre y periodo de 90 días. Muestra hasta 12 resultados con fecha completa y enlace a la ficha, de un máximo de 100 recibidos. Depende de la cobertura del catálogo y puede incluir homónimos. Hasta 60 peticiones por periodo de 24 horas.
+
+### OpenRouter opcional
+
+Para configurar la conexión ejecuta el comando dentro del despliegue. En Compose usa `docker compose exec compas python /app/openrouter_config.py`. En Portainer, si el contenedor se llama `sptmusic`, usa en la terminal del servidor
+
+```bash
+docker exec -it sptmusic python /app/openrouter_config.py
+```
+
+El asistente solicita el modelo y la clave sin mostrarla. Se propone `openai/gpt-4.1-mini`. Elige un modelo compatible con [respuestas JSON estructuradas](https://openrouter.ai/docs/guides/features/structured-outputs). El archivo `/data/openrouter.json` contiene la clave en texto plano con permisos 600. Protege las copias de seguridad y usa una clave con tope de gasto. Para quitar la conexión añade `--quitar` al comando. Recarga **Descubrir** después de cambiarla.
+
+**Para ti → Sugerir artistas** muestra los nombres antes de la consulta. Envía al modelo el artista elegido y hasta nueve artistas de tu biblioteca. Solo se piden recomendaciones de artistas. Los lanzamientos fechados proceden de MusicBrainz. Se usa el filtro [data_collection](https://openrouter.ai/docs/guides/routing/provider-selection) en modo `deny`. La conexión puede generar costes y el proveedor puede registrar metadatos. Las sugerencias pueden contener errores. Se excluyen artistas ya reconocidos. No se descargan pistas ni se ejecutan acciones que proponga la IA.
+
+Solo hay una consulta externa a la vez en Descubrir. Las respuestas se reutilizan durante 24 horas. Se admiten seis intentos de IA por periodo de 24 horas, incluidos los que fallan. El servicio local y sus tareas programadas de música funcionan sin esta clave.
+
+### MCP local de solo lectura
+
+En **Descubrir**, elige un artista y pulsa **Resumen MCP** para compartir una instantánea durante 24 horas. Incluye hasta diez nombres y los resultados de ese artista que acabas de consultar. Cada publicación sustituye la anterior. Para revocarla usa **Conectar MCP → Retirar resumen**. Al actualizar novedades o recomendaciones vuelve a compartir el resumen si quieres que el cliente vea las novedades.
+
+El servidor [MCP por stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) arranca solo cuando lo inicia el cliente. No abre ningún puerto. Expone `perfil_musical`, `novedades` y `sugerencias`. Lee el resumen y verifica su vigencia en cada llamada. Carece de herramientas de escritura, red y descarga. El cliente puede reenviar los resultados al proveedor de IA que elijas. Comprueba los permisos del cliente antes de conectarlo.
+
+Ejemplo para un cliente MCP de confianza en la misma máquina con acceso a Docker. Ajusta el nombre del contenedor si se llama de otra forma. Evita conceder acceso al socket de Docker a nuevos servicios.
+
+```json
+{
+  "mcpServers": {
+    "sptmusic": {
+      "command": "docker",
+      "args": ["exec", "-i", "sptmusic", "python", "-I", "/app/music_mcp.py"]
+    }
+  }
+}
+```
+
+OpenRouter se integra directamente con el panel. Si usas un cliente con MCP y OpenRouter, configura el modelo en ese cliente y agrega el servidor anterior. Los límites de gasto del panel solo se aplican a las solicitudes iniciadas en él.
 
 ## Comparar versiones y limpiar por lotes
 
@@ -193,7 +241,7 @@ Si prefieres que el stack descargue la [imagen pública de GHCR](https://github.
 ```yaml
 services:
   compas:
-    image: ghcr.io/jgcmurcia/sptmusic:1.4.0
+    image: ghcr.io/jgcmurcia/sptmusic:1.4.1
     pull_policy: always
 ```
 

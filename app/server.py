@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import secrets
+import sqlite3
 import time
 from threading import Event
 from pathlib import Path
@@ -184,7 +185,7 @@ async def headers(request, handler):
         result = await handler(request)
     except web.HTTPException as e:
         result = respond({'error': e.reason}, e.status)
-    except (OSError, RecursionError):
+    except (OSError, RecursionError, sqlite3.Error):
         result = respond({'error': 'No se pudo completar la operación. Revisa permisos y datos.'},400)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         result = respond({'error': str(exc) or 'Petición no válida.'}, 400)
@@ -260,6 +261,7 @@ async def api(request):
         require(s.idx and not s.status()['busy'],'Espera a que termine el análisis.')
         return respond(await s.discovery.request(s.idx,body))
     elif action == 'readTags':
+        require(not s.discovery.remote.locked(),'Espera a que termine la consulta externa.')
         require(s.idx and body.get('confirm') is True,'Confirma la lectura de etiquetas.')
         s.start(tags=True)
         return respond({'ok':True},202)
