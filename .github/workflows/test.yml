@@ -42,6 +42,7 @@ jobs:
           bash permisos.sh escritura
           docker compose exec -T compas ffmpeg -v error -f lavfi -i anoisesrc=seed=231:color=pink -t 25 -threads 1 /music/Brisa/Ensayo.flac
           docker compose exec -T compas ffmpeg -v error -i /music/Brisa/Ensayo.flac -threads 1 /music/Niebla/Prueba.mp3
+          docker compose exec -T compas python - < tests/audio_fixture.py
           python3 tests/browser.py --write
           test -z "$(find "$RUNNER_TEMP/library" -name '.spt-probe-*' -print -quit)"
       - name: Guardar capturas de la biblioteca de prueba
@@ -64,8 +65,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version="$(docker image inspect sptmusic:1.2.0 --format '{{ index .Config.Labels "org.opencontainers.image.version" }}')"
-          [[ "$version" = "1.2.0" ]]
+          version="$(docker image inspect sptmusic:1.3.0 --format '{{ index .Config.Labels "org.opencontainers.image.version" }}')"
+          [[ "$version" = "1.3.0" ]]
           if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "La versión ya se distribuyó."
             exit 0
@@ -115,4 +116,4 @@ jobs:
           file="sptmusic-$VERSION-linux-amd64.tar.gz"
           gh release create "v$VERSION" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "SPT Music $VERSION" \
-            --notes 'Imagen Docker para Linux amd64 con spotDL, FFmpeg y Chromaprint. Incluye integración opcional con Navidrome y Gotify, comparación acústica local y caché reanudable. Ejecuta `bash instalar.sh --imagen` desde el proyecto actualizado. Para Portainer añade `--portainer`. Las claves se configuran únicamente en tu servidor.'
+            --notes 'Imagen Docker para Linux amd64 con spotDL, FFmpeg y Chromaprint. Revisión de duplicados por grupos en listas y carpetas, selección individual o por lotes, comparación de formatos y papelera recuperable. La limpieza de listas conserva el audio en disco. Ejecuta `bash instalar.sh --imagen` desde el proyecto actualizado. Para Portainer añade `--portainer`. Las claves se configuran únicamente en tu servidor.'

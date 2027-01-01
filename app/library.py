@@ -155,7 +155,7 @@ class Index:
         for directory, dirs, files in os.walk(self.root, onerror=warn, followlinks=False):
             here = Path(directory)
             skipped = {d for d in dirs if (here / d).is_symlink() or d in
-                       ('.Trash', '.snapshot', '@eaDir', '#recycle', '$RECYCLE.BIN')}
+                       ('.sptmusic-trash', '.Trash', '.snapshot', '@eaDir', '#recycle', '$RECYCLE.BIN')}
             self.excluded.update((here / d).relative_to(self.root).as_posix() for d in skipped)
             dirs[:] = sorted(set(dirs) - skipped)
             folder = here.relative_to(self.root).as_posix()

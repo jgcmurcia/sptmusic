@@ -121,8 +121,10 @@ class Changes:
             require(posix.basename(key) == posix.basename(parent) + '.local.m3u', 'Nombre de inventario no válido.')
         else:
             require(key == 'Biblioteca.local.m3u', 'Nombre de inventario no válido.')
+        from quality import inventory_exclusions
+        omitted = inventory_exclusions(self.idx,key)
         tracks = sorted((entry_path(posix.relpath(p, folder)) for p in self.idx.audio
-                         if not parent or p.startswith(parent + '/')), key=fold)
+                         if p not in omitted and (not parent or p.startswith(parent + '/'))), key=fold)
         require(tracks, 'No hay audio en esa carpeta. Se conserva el inventario existente.')
         return '#EXTM3U\n' + '\n'.join(tracks) + '\n'
 

@@ -4,7 +4,7 @@
 
 Organiza tus listas **M3U y M3U8** desde el móvil o el ordenador. Detecta duplicados, repara rutas rotas y compara el estado de spotDL con los archivos del disco. Compara grabaciones en distintos formatos con Chromaprint, actualiza Navidrome y recibe los resultados en Gotify. El panel se ejecuta en tu servidor con Docker.
 
-**[Capturas](#capturas) · [Instalación](#instalación) · [Huellas](#huellas-de-audio) · [Conexiones](#navidrome-y-gotify) · [Permisos](#permisos-de-escritura) · [Descargas y cron](#descargas-y-cron) · [Portainer](#portainer-como-alternativa-de-despliegue) · [Primera revisión](#qué-hacer-en-la-primera-revisión)**
+**[Capturas](#capturas) · [Instalación](#instalación) · [Duplicados](#comparar-versiones-y-limpiar-por-lotes) · [Huellas](#huellas-de-audio) · [Conexiones](#navidrome-y-gotify) · [Permisos](#permisos-de-escritura) · [Descargas y cron](#descargas-y-cron) · [Portainer](#portainer-como-alternativa-de-despliegue) · [Primera revisión](#qué-hacer-en-la-primera-revisión)**
 
 ## Capturas
 
@@ -37,7 +37,7 @@ En este ejemplo, las dos codificaciones de una señal de prueba obtuvieron un 97
 
 ## Instalación
 
-En Linux **amd64** puedes instalar la [imagen Docker 1.2.0](https://github.com/jgcmurcia/sptmusic/releases/tag/v1.2.0) sin compilar. Incluye spotDL, FFmpeg y Chromaprint. Se necesitan Git, Bash, curl, Docker Compose v2, un usuario normal con acceso a Docker y una carpeta de música existente. El análisis local funciona sin Internet después de instalar.
+En Linux **amd64** puedes instalar la [imagen Docker 1.3.0](https://github.com/jgcmurcia/sptmusic/releases/tag/v1.3.0) sin compilar. Incluye spotDL, FFmpeg y Chromaprint. Se necesitan Git, Bash, curl, Docker Compose v2, un usuario normal con acceso a Docker y una carpeta de música existente. El análisis local funciona sin Internet después de instalar.
 
 ```bash
 git clone https://github.com/jgcmurcia/sptmusic.git
@@ -48,9 +48,9 @@ cat datos/clave
 
 Sustituye el valor de `MUSIC_DIR` por la ruta del servidor. Las instalaciones nuevas permiten **lectura y escritura** en esa carpeta. Para empezar en solo lectura añade `--lectura`.
 
-El instalador comprueba la carpeta, genera una clave aleatoria y un archivo `.env`, carga `sptmusic:1.2.0` e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
+El instalador comprueba la carpeta, genera una clave aleatoria y un archivo `.env`, carga `sptmusic:1.3.0` e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
 
-- **Imagen precompilada.** La opción `--imagen` intenta descargar `ghcr.io/jgcmurcia/sptmusic:1.2.0`. Si el registro requiere autenticación o falla, descarga la misma imagen desde GitHub Releases, verifica su suma SHA-256 y la importa con Docker. Deja espacio temporal para el archivo comprimido.
+- **Imagen precompilada.** La opción `--imagen` intenta descargar `ghcr.io/jgcmurcia/sptmusic:1.3.0`. Si el registro requiere autenticación o falla, descarga la misma imagen desde GitHub Releases, verifica su suma SHA-256 y la importa con Docker. Deja espacio temporal para el archivo comprimido.
 - **Compilación local.** Para compilar en el host omite `--imagen`. Se incluyen FFmpeg y Chromaprint. Añade `CON_SPOTDL=true` delante de `bash instalar.sh` para incorporar también spotDL. Durante la construcción se ejecutan las pruebas.
 - **Actualización.** Si ya tienes una instalación, conserva una copia de `.env` y `datos/`, entra en la carpeta del proyecto y ejecuta `git pull --ff-only` seguido de `bash instalar.sh --imagen`. Los ajustes de acceso se mantienen y tendrás que volver a iniciar sesión.
 
@@ -85,6 +85,18 @@ En una instalación de Compose ya actualizada, cambia el acceso sin reconstruir 
 | --- | --- |
 | Lectura y escritura | `bash permisos.sh escritura` |
 | Solo lectura | `bash permisos.sh lectura` |
+
+## Comparar versiones y limpiar por lotes
+
+Desde cualquier M3U compatible, abre **Comparar versiones**. Para revisar una carpeta o toda la biblioteca ve a **Duplicados → Por calidad**. Se agrupan archivos de la misma carpeta que comparten nombre sin extensión, sin distinguir mayúsculas. Se reconoce un sufijo como ` (1)` si existe también el original sin número. Las etiquetas como «Maqueta», «Remix» o «Directo» forman parte del nombre y se conservan.
+
+1. Elige la tarjeta que quieras conservar. La propuesta prioriza códecs sin pérdida, con preferencia por FLAC, y el bitrate entre formatos con pérdida. Los datos se leen con FFprobe y se guardan en caché. Los metadatos de un FLAC por sí solos no acreditan la calidad del original.
+2. Pulsa **Revisar grupo** para una única decisión, o usa las casillas y **Revisar** para un lote. Al filtrar, la casilla superior afecta a todos los resultados elegibles, incluidas otras páginas. Los grupos marcados antes de filtrar siguen seleccionados. Revisa el contador total antes de confirmar.
+3. **Solo listas** conserva el primer puesto del grupo y retira las apariciones sobrantes con su etiqueta `#EXTINF`. Nunca mueve audio. En el ámbito de una lista solo se edita esa M3U. Para una carpeta o la biblioteca se editan las listas que contienen tanto la copia elegida como otra del grupo. Los inventarios `.local.m3u` recuerdan la elección para los archivos que sigan sin cambios.
+4. **Listas y disco** actualiza también las demás listas de la biblioteca que contengan el archivo retirado. Ejecuta antes **Huellas de audio → Analizar huellas** o **Verificar audio**. Se exige coincidencia acústica o de contenido para mover archivos y una confirmación adicional. Las huellas son orientativas. Comprueba las pistas y la lista de destinos. Las grabaciones sin datos legibles o con más de tres segundos de diferencia quedan fuera.
+5. **Papelera e historial** permite deshacer el lote completo, incluidas sus listas, siempre que los destinos no hayan cambiado. Deshaz primero los lotes más recientes si comparten listas. Si se interrumpe una operación, comprueba los lotes pendientes antes de continuar.
+
+Los archivos retirados se guardan en `.sptmusic-trash` en la raíz de la música, con extensión `.bin`. Los originales de las listas, las preferencias y el registro de recuperación se guardan en `datos/calidad.sqlite3`. Conserva ambos directorios juntos al hacer copias de seguridad. No hay purga automática y los archivos siguen ocupando espacio. El traslado necesita enlaces físicos y un único sistema de archivos. Una M3U ilegible o una directiva especial afectada puede bloquear la operación para evitar referencias rotas. Solo se gestionan las listas dentro de la biblioteca que ve SPT Music.
 
 ## Huellas de audio
 
@@ -175,7 +187,7 @@ Si prefieres que el stack descargue la [imagen pública de GHCR](https://github.
 ```yaml
 services:
   compas:
-    image: ghcr.io/jgcmurcia/sptmusic:1.2.0
+    image: ghcr.io/jgcmurcia/sptmusic:1.3.0
     pull_policy: always
 ```
 
@@ -196,7 +208,7 @@ Para aplicar una versión posterior, revisa sus notas, guarda una copia de los d
 - **Nueva lista** permite escribir o importar una lista. El destino es una ruta relativa a la raíz de música, por ejemplo `Rock/Favoritas.m3u8`. La carpeta debe existir.
 - **Combinar** crea un archivo nuevo con referencias locales sin duplicar, en el orden mostrado. Conserva el primer bloque `#EXTINF` y adapta las rutas al directorio de destino. Las listas con referencias externas, rotas o con directivas especiales se excluyen.
 - **Inventario local** incluye el audio de una carpeta y sus subcarpetas, ordenado por nombre. Los destinos son `Carpeta/Carpeta.local.m3u` y, para la raíz, `Biblioteca.local.m3u`. Se mantiene el archivo principal por separado. Navidrome puede mostrar ambos como listas distintas.
-- El panel jamás ofrece borrar archivos de audio. Al habilitar la escritura, el volumen de Docker pasa a lectura y escritura y se aplican los permisos Unix de tu usuario. El editor modifica listas M3U y M3U8. La cola solo crea archivos ausentes. Los motores opcionales de la consola operan por separado.
+- La retirada de audio solo se realiza en **Listas y disco**, con confirmación y papelera recuperable. Al habilitar la escritura, el volumen de Docker pasa a lectura y escritura y se aplican los permisos Unix de tu usuario. El editor modifica listas M3U y M3U8. La cola solo crea archivos ausentes. Los motores opcionales de la consola operan por separado.
 
 Cada sustitución desde el panel guarda los bytes anteriores en `datos/backups`. La escritura se realiza mediante un archivo temporal en el mismo directorio y un reemplazo atómico. Si cambian las listas o el resultado calculado después de la vista previa se rechaza la operación. **Historial → Ver copia** permite comprobar y restaurar una versión. Las creaciones no tienen una versión anterior. Los procesos ajenos al panel pueden cambiar archivos sin dejar historial. Conserva una copia independiente de la música y del directorio `datos`.
 

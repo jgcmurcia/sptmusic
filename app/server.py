@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
+import quality
 from changes import Changes
 from acoustic import Acoustic
 from integrations import Integrations, changed, NAMES
@@ -54,7 +55,7 @@ class Service:
     def report(self, label, count=0, total=0):
         self.progress = dict(label=label, count=count, total=total)
 
-    def start(self, deep=False, change=None, job=None, acoustic=False):
+    def start(self, deep=False, change=None, job=None, acoustic=False, cleanup=None):
         require(not self.status()['busy'], 'Ya hay una operación en curso.')
         self.error = ''
         self.report('Preparando análisis')
@@ -63,14 +64,17 @@ class Service:
             self.downloads.cancel.clear()
         self.stop_audio.clear()
         self.listening = acoustic
-        self.task = asyncio.create_task(self.run(deep, change, job, acoustic))
+        self.task = asyncio.create_task(self.run(deep, change, job, acoustic, cleanup))
 
-    async def run(self, deep, change, job=None, acoustic=False):
+    async def run(self, deep, change, job=None, acoustic=False, cleanup=None):
         stats = None
         try:
             if job:
                 self.report('Revisando descargas')
                 stats = await asyncio.to_thread(self.downloads.batch, self.idx, *job, self.report)
+            if cleanup is not None:
+                self.report('Aplicando la revisión de duplicados')
+                await asyncio.to_thread(quality.apply,self.idx,cleanup)
             if change:
                 self.report('Guardando cambios')
                 await asyncio.to_thread(self.editor().apply, change)
@@ -79,7 +83,7 @@ class Service:
                     return
             idx = Index(self.music, self.data, self.aliases)
             await asyncio.to_thread(idx.run, deep, self.report)
-            modified = bool(change or (stats and stats['ok']) or changed(self.idx,idx))
+            modified = bool(cleanup or change or (stats and stats['ok']) or changed(self.idx,idx))
             self.idx = idx
             if modified or stats:
                 self.report('Actualizando integraciones')
@@ -95,6 +99,8 @@ class Service:
             self.version += 1
         except Exception as e:
             self.error = str(e) or 'Error en la operación.'
+            if cleanup is not None:
+                self.version += 1
             if job:
                 await self.integrations.request('gotify',message='No se ha podido completar el lote. Revisa SPT Music.',priority=6)
             if not isinstance(e, ValueError):
@@ -109,7 +115,7 @@ class Service:
 
     def snapshot(self):
         ed = self.editor()
-        return dict(**ed.idx.summary, acoustic=self.acoustic.snapshot(ed.idx), integrations=self.integrations.snapshot(),
+        return dict(**ed.idx.summary, batches=quality.history(self.data), acoustic=self.acoustic.snapshot(ed.idx), integrations=self.integrations.snapshot(),
                     downloads=self.downloads.snapshot(ed.idx), catalog=ed.detail(CAT), history=ed.history(),
                     settings=dict(writable=self.writable, uid=os.geteuid(), gid=os.getegid(), root=self.aliases[0] if self.aliases else str(self.music),
                                   hours=self.hours, aliases=self.aliases), version=self.version)
@@ -181,7 +187,7 @@ async def headers(request, handler):
 
 async def static(request):
     name = request.match_info.get('name', 'index.html')
-    if name not in {'index.html', 'app.css', 'app.js', 'mark.svg', 'ios.css', 'manifest.webmanifest'}:
+    if name not in {'index.html', 'app.css', 'app.js', 'quality.js', 'mark.svg', 'ios.css', 'manifest.webmanifest'}:
         raise web.HTTPNotFound()
     return web.FileResponse(ASSETS / name)
 
@@ -234,6 +240,17 @@ async def api(request):
             return respond(await asyncio.to_thread(s.editor().detail, request.query['path']))
         if action == 'defaults':
             return respond({'text': (ASSETS.parent / 'defaults.txt').read_text(encoding='utf-8')})
+    elif action in ('compare','qualityPreview','qualityApply'):
+        require(s.idx and not s.status()['busy'],'Espera a que termine el análisis.')
+        if action=='compare':
+            return respond(await asyncio.to_thread(quality.describe,s.idx,body['scope'],body.get('offset',0)))
+        if action=='qualityPreview':
+            summary,_ = await asyncio.to_thread(quality.build,s.idx,body)
+            return respond(summary)
+        require(s.writable and mount_allows_write(s.music),'La biblioteca está en solo lectura.')
+        s.start(cleanup=body)
+        await asyncio.shield(s.task)
+        return respond({'error':s.error},409) if s.error else respond({'ok':True})
     elif action == 'integration':
         name = body.get('name')
         mode = body.get('mode')
