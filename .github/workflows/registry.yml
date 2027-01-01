@@ -1,8 +1,5 @@
 name: Distribución de la imagen
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/registry.yml']
   workflow_run:
     workflows: ['Docker y navegador']
     types: [completed]
@@ -14,14 +11,20 @@ jobs:
   archive:
     if: >-
       github.repository == 'jgcmurcia/sptmusic' && github.ref == 'refs/heads/main' &&
-      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    outputs:
+      version: ${{ steps.tested.outputs.version }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
       - name: Instalar sin credenciales de registro y validar Portainer
+        id: tested
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/music"
@@ -30,6 +33,10 @@ jobs:
           docker compose exec -T compas python -c 'import acoustic, integrations'
           bash permisos.sh escritura --portainer
           docker compose -f portainer.yml config --quiet
+          image="$(docker compose images -q compas | head -n 1)"
+          version="$(docker image inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.version" }}')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           docker compose down
   registry:
     needs: archive
@@ -44,11 +51,16 @@ jobs:
         id: meta
         env:
           GH_TOKEN: ${{ github.token }}
+          TESTED: ${{ needs.archive.outputs.version }}
         run: |
           set -euo pipefail
           tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           version="${tag#v}"
+          if [[ "$version" != "$TESTED" ]]; then
+            echo "La última versión publicada es distinta de la verificada. Se omite la actualización."
+            exit 0
+          fi
           registry="ghcr.io/$GITHUB_REPOSITORY"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           if docker manifest inspect "$registry:$version" > /dev/null 2>&1; then
