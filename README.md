@@ -2,9 +2,9 @@
 
 [![Docker y navegador](https://github.com/jgcmurcia/sptmusic/actions/workflows/test.yml/badge.svg)](https://github.com/jgcmurcia/sptmusic/actions/workflows/test.yml)
 
-Organiza tus listas **M3U y M3U8** desde el móvil o el ordenador. Detecta duplicados, repara rutas rotas y compara el estado de spotDL con los archivos del disco. El panel se ejecuta en tu servidor con Docker.
+Organiza tus listas **M3U y M3U8** desde el móvil o el ordenador. Detecta duplicados, repara rutas rotas y compara el estado de spotDL con los archivos del disco. Compara grabaciones en distintos formatos con Chromaprint, actualiza Navidrome y recibe los resultados en Gotify. El panel se ejecuta en tu servidor con Docker.
 
-**[Capturas](#capturas) · [Instalación](#instalación) · [Permisos](#permisos-de-escritura) · [Descargas y cron](#descargas-y-cron) · [Portainer](#portainer-como-alternativa-de-despliegue) · [Primera revisión](#qué-hacer-en-la-primera-revisión)**
+**[Capturas](#capturas) · [Instalación](#instalación) · [Huellas](#huellas-de-audio) · [Conexiones](#navidrome-y-gotify) · [Permisos](#permisos-de-escritura) · [Descargas y cron](#descargas-y-cron) · [Portainer](#portainer-como-alternativa-de-despliegue) · [Primera revisión](#qué-hacer-en-la-primera-revisión)**
 
 ## Capturas
 
@@ -15,9 +15,18 @@ Organiza tus listas **M3U y M3U8** desde el móvil o el ordenador. Detecta dupli
 
 Capturas de Chromium con datos ficticios. Abre la biblioteca en [modo claro](docs/imagenes/biblioteca.png) o [modo oscuro](docs/imagenes/biblioteca-oscura.png).
 
-| Biblioteca | Descargas | Programación |
-| :---: | :---: | :---: |
-| <img src="docs/imagenes/movil-biblioteca.png" width="260" alt="Resumen de la biblioteca en el móvil"> | <img src="docs/imagenes/movil-descargas.png" width="260" alt="Progreso de las listas y seguimiento de descargas"> | <img src="docs/imagenes/movil-horario.png" width="260" alt="Horario y límites de los reintentos"> |
+| Biblioteca | Descargas | Programación | Conexiones |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/imagenes/movil-biblioteca.png" width="260" alt="Resumen de la biblioteca en el móvil"> | <img src="docs/imagenes/movil-descargas.png" width="260" alt="Progreso de las listas y seguimiento de descargas"> | <img src="docs/imagenes/movil-horario.png" width="260" alt="Horario y límites de los reintentos"> | <img src="docs/imagenes/movil-conexiones.png" width="260" alt="Navidrome, Gotify y permisos de escritura"> |
+
+<details>
+<summary>Ver la comparación acústica de un FLAC y un MP3</summary>
+
+![Huellas de audio de una misma señal codificada como FLAC y MP3](docs/imagenes/huellas.png)
+
+En este ejemplo, las dos codificaciones de una señal de prueba obtuvieron un 97,8 % de similitud. Los otros 568 archivos contienen muestras de silencio demasiado breves para generar una huella.
+
+</details>
 
 <details>
 <summary>Ver cómo se revisan los duplicados antes de guardar una lista</summary>
@@ -28,18 +37,22 @@ Capturas de Chromium con datos ficticios. Abre la biblioteca en [modo claro](doc
 
 ## Instalación
 
-Se necesita Linux, Git, Bash, un usuario normal con acceso a Docker Compose v2 y una carpeta de música existente. La construcción requiere acceso a los registros de imágenes y paquetes. El análisis local funciona sin Internet.
+En Linux **amd64** puedes instalar la [imagen Docker 1.2.0](https://github.com/jgcmurcia/sptmusic/releases/tag/v1.2.0) sin compilar. Incluye spotDL, FFmpeg y Chromaprint. Se necesitan Git, Bash, curl, Docker Compose v2, un usuario normal con acceso a Docker y una carpeta de música existente. El análisis local funciona sin Internet después de instalar.
 
 ```bash
 git clone https://github.com/jgcmurcia/sptmusic.git
 cd sptmusic
-MUSIC_DIR=/ruta/real/de/musica bash instalar.sh
+MUSIC_DIR=/ruta/real/de/musica bash instalar.sh --imagen
 cat datos/clave
 ```
 
-Sustituye el valor de `MUSIC_DIR` por la ruta del servidor. Las instalaciones nuevas permiten **lectura y escritura** en esa carpeta. Para empezar en solo lectura, añade `--lectura` a la orden de instalación.
+Sustituye el valor de `MUSIC_DIR` por la ruta del servidor. Las instalaciones nuevas permiten **lectura y escritura** en esa carpeta. Para empezar en solo lectura añade `--lectura`.
 
-El instalador comprueba que exista la carpeta, genera una clave aleatoria y un archivo `.env`, construye `sptmusic:1.1.1`, ejecuta las pruebas e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
+El instalador comprueba la carpeta, genera una clave aleatoria y un archivo `.env`, carga `sptmusic:1.2.0` e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
+
+- **Imagen precompilada.** La opción `--imagen` intenta descargar `ghcr.io/jgcmurcia/sptmusic:1.2.0`. Si el registro requiere autenticación o falla, descarga la misma imagen desde GitHub Releases, verifica su suma SHA-256 y la importa con Docker. Deja espacio temporal para el archivo comprimido.
+- **Compilación local.** Para compilar en el host omite `--imagen`. Se incluyen FFmpeg y Chromaprint. Añade `CON_SPOTDL=true` delante de `bash instalar.sh` para incorporar también spotDL. Durante la construcción se ejecutan las pruebas.
+- **Actualización.** Si ya tienes una instalación, conserva una copia de `.env` y `datos/`, entra en la carpeta del proyecto y ejecuta `git pull --ff-only` seguido de `bash instalar.sh --imagen`. Los ajustes de acceso se mantienen y tendrás que volver a iniciar sesión.
 
 El puerto inicial es **8787**. Se usa la IPv4 privada de salida o, cuando no se detecta, `127.0.0.1`. Revisa la dirección en la consola. Para elegir la interfaz, el puerto o una raíz de montaje que deba estar disponible, añade `BIND_IP`, `WEB_PORT` y `MUSIC_MOUNT` en la primera instalación. En un disco externo conviene indicar el punto de montaje.
 
@@ -47,7 +60,7 @@ El puerto inicial es **8787**. Se usa la IPv4 privada de salida o, cuando no se 
 MUSIC_MOUNT=/mnt/disco MUSIC_DIR=/mnt/disco/musica BIND_IP=127.0.0.1 WEB_PORT=8787 bash instalar.sh --preparar
 ```
 
-El modo `--preparar` permite revisar `.env` antes de construir. Si ya existe, se respetan sus ajustes. Para actualizar, haz una copia de `datos` y de `.env`, ejecuta `git pull --ff-only` y repite el instalador con las opciones de motor que uses. La actualización conserva los datos y reinicia la sesión.
+El modo `--preparar` permite revisar `.env` antes de instalar. Si ya existe, se respetan sus ajustes.
 
 El acceso web es HTTP con clave y sesión de 24 horas. Úsalo en tu red de confianza. Si usas un proxy HTTPS, conserva la cabecera Host original y sirve la aplicación desde la raíz de un subdominio. Para limitar el puerto al propio servidor configura `BIND_IP=127.0.0.1`. No abras el puerto directamente a Internet.
 
@@ -57,10 +70,10 @@ El acceso web es HTTP con clave y sesión de 24 horas. Úsalo en tu red de confi
 
 ```bash
 git pull --ff-only
-CON_SPOTDL=true bash instalar.sh --escritura
+bash instalar.sh --imagen --escritura
 ```
 
-Si solo gestionas archivos locales, puedes omitir `CON_SPOTDL=true`. Para Portainer, añade `--portainer` al instalador y sustituye el YAML del stack por el nuevo `portainer.yml`.
+Para Portainer, añade `--portainer` al instalador y sustituye el YAML del stack por el nuevo `portainer.yml`.
 
 El instalador de Compose comprueba la raíz de la biblioteca. Para verificar una subcarpeta, abre **Configuración**, selecciona la carpeta y pulsa **Probar escritura**. El panel usa los permisos reales del contenedor para crear, reemplazar, enlazar y retirar archivos temporales. Las listas y la música quedan intactas durante la prueba.
 
@@ -72,6 +85,37 @@ En una instalación de Compose ya actualizada, cambia el acceso sin reconstruir 
 | --- | --- |
 | Lectura y escritura | `bash permisos.sh escritura` |
 | Solo lectura | `bash permisos.sh lectura` |
+
+## Huellas de audio
+
+En **Duplicados → Huellas de audio**, pulsa **Analizar huellas**. El proceso funciona en solo lectura y puede ejecutarse sin Internet. FFmpeg y Chromaprint procesan las pistas de una en una con prioridad baja, sin enviar audio ni huellas fuera del servidor. La primera pasada puede tardar horas en bibliotecas grandes. Durante el análisis se aplazan las operaciones manuales y se pueden perder turnos del cron. Elige un periodo de poca actividad.
+
+- El panel muestra las rutas, la duración aproximada y la similitud de cada pareja. El **Informe CSV** también incluye las propuestas. Revisa las pistas antes de hacer cualquier cambio.
+- Se comparan hasta los primeros 120 segundos de grabaciones de al menos 20 segundos, con hasta 3 segundos de diferencia de duración. Se proponen parejas a partir del 90 % de bits coincidentes, ajustando pequeños desfases. Cada archivo se asocia a una referencia. Un mismo archivo con varios enlaces físicos cuenta una vez.
+- Versiones en directo, introducciones comunes, silencios o recortes pueden dar falsos positivos o negativos. El porcentaje indica similitud de huellas. Para comprobar que dos archivos coinciden byte a byte usa **Archivos idénticos → Verificar audio**.
+- **Detener** conserva el informe anterior y las huellas ya extraídas. **Reanudar análisis** reutiliza la caché en `datos/huellas.sqlite3`. Repite la comparación después de añadir archivos. Se omiten pistas muy cortas, vacías, ilegibles o sin señal suficiente.
+
+## Navidrome y Gotify
+
+Ambas conexiones son opcionales e independientes. Configúralas en el host, con el usuario del instalador, desde la carpeta del proyecto. El asistente pide la clave sin mostrarla. Se pueden usar por separado.
+
+```bash
+bash conectar.sh navidrome
+bash conectar.sh gotify
+```
+
+Usa la URL base accesible desde **dentro del contenedor**. Incluye la ruta del proxy si corresponde y deja fuera los parámetros, las credenciales, `/rest` y `/message`. Por ejemplo, `http://navidrome:4533` y `http://gotify:80` solo funcionan si los contenedores comparten una red Docker y esos nombres resuelven. También puedes usar la IP privada del host con el puerto publicado. `localhost` dentro del contenedor apunta a SPT Music. Usa HTTPS de confianza cuando el tráfico salga de la red privada.
+
+| Servicio | Credencial | Prueba en Configuración |
+| --- | --- | --- |
+| Navidrome | Clave de reproductor de un administrador. Pulsa Intro al pedir el usuario para usar la clave. En versiones anteriores indica usuario y contraseña. | **Comprobar** consulta el estado. **Reescanear** pide un análisis y comprueba si el servidor acepta la petición. |
+| Gotify | Token de una aplicación de Gotify creada para SPT Music | **Enviar prueba** envía un único aviso al propietario de la aplicación. |
+
+Recarga el panel después de guardar. La conexión queda activa desde el momento en que existe el archivo de configuración. SPT Music guarda las credenciales en texto plano en `datos/navidrome.conf` y `datos/gotify.conf`, con permisos 600. Protege también las copias de seguridad de `datos/`. Las credenciales se mantienen fuera del YAML y de la interfaz web. Para sustituirlas repite el asistente. Para quitar una conexión ejecuta `bash conectar.sh gotify --desconectar` o `bash conectar.sh navidrome --desconectar`.
+
+**Navidrome** debe tener acceso a la misma biblioteca. SPT Music solicita un escaneo tras editar una M3U desde el panel, recuperar archivos o detectar cambios entre dos análisis completos del índice local. El primer arranque establece la referencia. La aceptación del escaneo no garantiza la importación de todas las M3U. Comprueba en Navidrome su configuración de listas y las rutas que ve el servidor.
+
+**Gotify** recibe un resumen por lote con actividad, incluidas las recuperaciones manuales y programadas. Los avisos agrupan recuperadas, fallidas y canceladas. También se avisa de errores de lote o del reescaneo de Navidrome. Los lotes vacíos se omiten. Los mensajes automáticos excluyen títulos, rutas y credenciales. Un fallo de conexión aparece en Configuración y se mantienen las escrituras locales ya realizadas.
 
 ## Descargas y cron
 
@@ -96,7 +140,7 @@ También puedes copiar los archivos `.spotdl` y `*_spotdl_*.log` a `datos/import
 
 1. Revisa **Pendientes**. Una ruta rota con una coincidencia local se deja para reparación. Las URL, los archivos ya existentes y los identificadores ambiguos se excluyen del proceso automático.
 2. Para utilizar una copia propia coloca el archivo en `datos/entrada/` con la ruta relativa de destino. Por ejemplo, `datos/entrada/Viaje/Tema.wav` cubrirá `Viaje/Tema.wav` si la pista falta. Se copia sin eliminar el original.
-3. Para el motor opcional instala con `CON_SPOTDL=true bash instalar.sh`. Esto añade spotDL y FFmpeg. Para autorizar **solo pistas propias o de dominio público**, añade cada ID de pista de 22 caracteres a `datos/permitidos.txt`, uno por línea. El panel muestra los ID que lee del fichero de sincronización. Una dirección en una M3U no autoriza una descarga. La carpeta de entrada tiene prioridad sobre el motor.
+3. La imagen precompilada incluye el motor opcional. Si compilas localmente puedes añadirlo con `CON_SPOTDL=true bash instalar.sh`. Para autorizar **solo pistas propias o de dominio público**, añade cada ID de pista de 22 caracteres a `datos/permitidos.txt`, uno por línea. El panel muestra los ID que lee del fichero de sincronización. Una dirección en una M3U no autoriza una descarga. La carpeta de entrada tiene prioridad sobre el motor.
 4. Comprueba los [permisos de escritura](#permisos-de-escritura), analiza la biblioteca y prueba **Reintentar** con una pista. El proceso comprueba otra vez el disco antes de escribir y nunca sustituye un archivo presente.
 5. Abre **Programar**. El cron empieza desactivado. Elige la frecuencia, el número de intentos y el tamaño del lote. La configuración persiste en `datos/descargas.sqlite3`.
 
@@ -116,11 +160,11 @@ Cada tanda se ejecuta en serie, con límites iniciales de 10 pistas y 3 intentos
 Ejecuta estos dos comandos desde la carpeta del repositorio, en el mismo host Docker Standalone que administra Portainer.
 
 ```bash
-MUSIC_DIR=/ruta/real/de/musica CON_SPOTDL=true bash instalar.sh --portainer
+MUSIC_DIR=/ruta/real/de/musica bash instalar.sh --imagen --portainer
 cat datos/clave
 ```
 
-El primero construye la imagen, prepara los datos y crea `portainer.yml` con las rutas absolutas y los valores del servidor. No arranca una segunda instancia. En **Stacks → Add stack**, asigna el nombre `compas`, pega el contenido de ese YAML y despliega. La imagen ya está en el host, por lo que debes dejar desactivada la opción de forzar su descarga. Usa un único método de despliegue por biblioteca.
+El primero descarga la imagen, prepara los datos y crea `portainer.yml` con las rutas absolutas y los valores del servidor. No arranca una segunda instancia. En **Stacks → Add stack**, asigna el nombre `compas`, pega el contenido de ese YAML y despliega. La imagen ya está en el host, por lo que debes dejar desactivada la opción de forzar su descarga. Usa un único método de despliegue por biblioteca.
 
 Para cambiar el montaje desde esta modalidad, ejecuta `bash permisos.sh escritura --portainer` o `bash permisos.sh lectura --portainer` y sustituye el YAML del stack por el recién generado. Vuelve a desplegar el stack.
 
@@ -184,8 +228,8 @@ Utiliza estos motores exclusivamente para material autorizado. No se incluyen cr
 ## Límites y comprobaciones
 
 - Archivos M3U de hasta 8 MiB en UTF-8, con o sin BOM, o Windows-1252. Se conservan el formato de texto y los saltos de línea predominantes en las ediciones del servidor. El ZIP de limpieza admite hasta 64 MiB de listas antes de comprimir. Las vistas previas en pantalla muestran las primeras 2.000 líneas por columna.
-- El escáner no sigue enlaces simbólicos. Las URL, las rutas fuera de las raíces conocidas y las entradas no musicales se muestran aparte. Las listas HLS se omiten. Las extensiones de audio se detectan por nombre. El análisis no reproduce las pistas ni comprueba si cada archivo es decodificable.
+- El escáner no sigue enlaces simbólicos. Las URL, las rutas fuera de las raíces conocidas y las entradas no musicales se muestran aparte. Las listas HLS se omiten. Las extensiones de audio se detectan por nombre. El análisis ligero no decodifica el audio. La comparación acústica sí decodifica una muestra local por pista.
 - El índice se mantiene en memoria y se reconstruye al iniciar el servicio. Las colecciones muy grandes requieren más memoria en el servidor y en el navegador. La verificación de audio es manual para reducir la actividad de disco.
 - Si falta acceso, comprueba los permisos del UID y GID de `.env`, incluidas las carpetas padre. Para editar se necesita poder crear y renombrar archivos en el directorio. Un reemplazo puede cambiar propietario, ACL o atributos extendidos. Se conservan los bits de permisos Unix normales.
-- Para reproducir las comprobaciones sin Docker usa Python 3.12 con las dependencias de `requirements.txt` y ejecuta `python3 -m unittest discover -s tests -v`. Para las plantillas usa `node tests/test_ui.cjs`. Las pruebas crean archivos ficticios en carpetas temporales.
+- Para reproducir las comprobaciones sin Docker usa Python 3.12 con las dependencias de `requirements.txt` y ejecuta `python3 -m unittest discover -s tests -v`. Para las plantillas usa `node tests/test_ui.cjs`. Las pruebas crean archivos ficticios en carpetas temporales. Instala FFmpeg con Chromaprint y FFprobe para incluir la prueba entre formatos. Los servicios externos se simulan con servidores HTTP locales.
 - Para detener el despliegue Compose ejecuta `docker compose down`. Los archivos del host permanecen. Para cambiar la clave, sustituye el contenido de `datos/clave` por una clave larga y aleatoria, protege el archivo y reinicia el contenedor.
