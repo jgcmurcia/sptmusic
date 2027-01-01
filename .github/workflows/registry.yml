@@ -1,0 +1,88 @@
+name: Distribución de la imagen
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/registry.yml']
+  workflow_run:
+    workflows: ['Docker y navegador']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  archive:
+    if: >-
+      github.repository == 'jgcmurcia/sptmusic' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Instalar sin credenciales de registro y validar Portainer
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/music"
+          MUSIC_DIR="$RUNNER_TEMP/music" BIND_IP=127.0.0.1 bash instalar.sh --imagen --escritura
+          docker compose exec -T compas spotdl --version
+          docker compose exec -T compas python -c 'import acoustic, integrations'
+          bash permisos.sh escritura --portainer
+          docker compose -f portainer.yml config --quiet
+          docker compose down
+  registry:
+    needs: archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    concurrency: sptmusic-registry
+    steps:
+      - name: Comprobar si la versión ya está publicada en el registro
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version="${tag#v}"
+          registry="ghcr.io/$GITHUB_REPOSITORY"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if docker manifest inspect "$registry:$version" > /dev/null 2>&1; then
+            echo "La versión ya está disponible en GHCR."
+            exit 0
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          gh api "users/$GITHUB_REPOSITORY_OWNER/packages/container/sptmusic" --jq '{name,visibility}' || echo 'No hay información del paquete disponible.'
+      - name: Recuperar la imagen de la publicación y verificar su integridad
+        if: steps.meta.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          file="sptmusic-$VERSION-linux-amd64.tar.gz"
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" -p "$file" -p "$file.sha256"
+          read -r sum _ < "$file.sha256"
+          [[ "$sum" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$sum" "$file" | sha256sum --check -
+          docker image load --input "$file"
+          test "$(docker image inspect "sptmusic:$VERSION" --format '{{.Architecture}}')" = amd64
+      - name: Publicar el manifiesto de Linux amd64 en GHCR
+        if: steps.meta.outputs.version != ''
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          registry="ghcr.io/$GITHUB_REPOSITORY"
+          for tag in "$VERSION" latest; do
+            docker image tag "sptmusic:$VERSION" "$registry:$tag"
+            docker push --platform linux/amd64 "$registry:$tag"
+          done
+          docker pull "$registry:$VERSION"
+      - name: Cerrar la sesión del registro
+        if: always()
+        run: docker logout ghcr.io

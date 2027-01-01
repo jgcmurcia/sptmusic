@@ -93,7 +93,6 @@ jobs:
     concurrency: sptmusic-release
     permissions:
       contents: write
-      packages: write
     env:
       VERSION: ${{ needs.integration.outputs.version }}
     steps:
@@ -117,35 +116,3 @@ jobs:
           gh release create "v$VERSION" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "SPT Music $VERSION" \
             --notes 'Imagen Docker para Linux amd64 con spotDL, FFmpeg y Chromaprint. Incluye integración opcional con Navidrome y Gotify, comparación acústica local y caché reanudable. Ejecuta `bash instalar.sh --imagen` desde el proyecto actualizado. Para Portainer añade `--portainer`. Las claves se configuran únicamente en tu servidor.'
-      - name: Publicar en GitHub Container Registry
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          repo="ghcr.io/$GITHUB_REPOSITORY"
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          trap 'docker logout ghcr.io' EXIT
-          for tag in "$VERSION" latest; do
-            docker image tag "sptmusic:$VERSION" "$repo:$tag"
-            docker push "$repo:$tag"
-          done
-  verify:
-    needs: publish
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Comprobar la instalación pública desde cero y el YAML de Portainer
-        run: |
-          set -euo pipefail
-          mkdir "$RUNNER_TEMP/music"
-          MUSIC_DIR="$RUNNER_TEMP/music" BIND_IP=127.0.0.1 bash instalar.sh --imagen --escritura
-          docker compose exec -T compas spotdl --version
-          docker compose exec -T compas python -c 'import acoustic, integrations'
-          bash permisos.sh escritura --portainer
-          docker compose -f portainer.yml config --quiet
-          docker compose down
