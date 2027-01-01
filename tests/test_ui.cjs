@@ -26,7 +26,7 @@ function allScreens(){
       assert.doesNotMatch(querySelector(k).innerHTML,/<script>|NaN|undefined/);
     }
   }
-  for(const name of ['same','shared','copies'])run("page='copy';tab='"+name+"';render()");
+  for(const name of ['same','shared','copies','acoustic'])run("page='copy';tab='"+name+"';render()");
   for (const name of ['recent','logs','sync'])run("page='downloads';tab='"+name+"';render()");
   run("inventory();merge();textEditor('test.m3u','abc','manual','0')");
 }
@@ -41,8 +41,15 @@ lib.catalog.rows.push({name:'<script>',folder:'Pop',url:'https://example.invalid
 lib.same.push({paths:[item,item],ordered:true,total:4});
 lib.shared.push({paths:[item],track:'Pop/a.mp3'});
 lib.copies.push({paths:[item],size:5,extra:5,sha:'a',links:0});
+lib.acoustic={at:lib.time,total:2,done:2,skipped:0,rows:[{a:item,b:'B.mp3',seconds:120,score:95.1}]};
+lib.integrations={gotify:{configured:true,message:'<script>'},navidrome:{configured:true,message:'Conectado',ok:true}};
 lib.history.push({mode:'clean',id:'1',time:lib.time,path:item,added:0,removed:1,before:'x'});
 allScreens();
+run("page='copy';tab='acoustic';render()");
+assert.doesNotMatch(querySelector('#body').innerHTML,/<script>|NaN|undefined/);
+assert.match(querySelector('#body').innerHTML,/similitud/);
+run("connectionGuide('gotify')");
+assert.match(querySelector('#dialog').innerHTML,/conectar.sh gotify/);
 run("detail={path:S.docs[0].path,entries:S.missing,encoding:'utf-8'};viewDetail()");
 assert.match(querySelector('#dialog').innerHTML,/Reparar rutas/);
 assert.match(run("marked('a\\nb','a','minus')"),/class="minus"/);

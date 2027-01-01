@@ -319,6 +319,7 @@ class Downloads:
             db.execute('DELETE FROM events WHERE id <= (SELECT max(id) FROM events)-1000')
 
     def batch(self, idx, origin, selected, report):
+        stats = dict(ok=0,error=0,cancel=0)
         require(self.writable,'Música en solo lectura.')
         with lock(self.data):
             # Resolver de nuevo para no reutilizar datos anteriores a un cambio en el disco.
@@ -350,9 +351,13 @@ class Downloads:
                             publish(src, dest, self.cancel)
                         else:
                             run_authorized(self.data, row['trackId'], dest, self.cancel)
+                        stats['ok'] += 1
                         self.record(key,'ok',origin,'Recuperada desde '+row['source'])
                     except (ValueError, OSError) as exc:
                         msg = str(exc) if isinstance(exc, ValueError) else (exc.strerror or 'Error de archivo.')
-                        self.record(key,'cancel' if self.cancel.is_set() else 'error',origin,msg)
+                        result = 'cancel' if self.cancel.is_set() else 'error'
+                        stats[result] += 1
+                        self.record(key,result,origin,msg)
             finally:
                 self.current = None
+        return stats

@@ -8,6 +8,8 @@ const file=p=>p.split('/').pop(), dir=p=>p.includes('/')?p.slice(0,p.lastIndexOf
 const label=p=>file(p).replace(/\.m3u8?$/i,'');
 const modes={manual:'Edición manual',clean:'Quitar repetidas',prune:'Quitar rutas rotas',fix:'Reparar rutas',inventory:'Generar inventario',merge:'Combinar listas',create:'Nueva lista',catalog:'Editar catálogo',restore:'Restauración'};
 const icons={
+ waves:'M3 10v4M7 6v12M11 3v18M15 8v8M19 5v14M23 11v2',
+ bell:'M9 20q3 4 6 0M5 10a7 7 0 0 1 14 0v5l2 3H3l2-3z',
  downloads:'M12 3v12m-5-5 5 5 5-5 M4 15v5h16v-5',
  moon:'M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11z',
  sun:'M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
@@ -69,7 +71,7 @@ function header(){
     broken:'Revisa las entradas que no apuntan a un archivo local conocido.',
     catalog:'Gestiona el archivo playlists.txt del script de consola.',
     time:'Versiones anteriores y cambios guardados desde SPT Music.',
-    settings:'Volúmenes, programación y estado del último análisis.'
+    settings:'Conexiones, permisos y estado del último análisis.'
   };
   const actions={
     downloads:btn('schedule','Programar','time')+btn('retry','Reintentar lote','scan','','primary'),
@@ -207,7 +209,44 @@ function tabs(rows){
 function issueRows(rows){
   return groupPages(rows.filter(x=>has(x.path+' '+x.raw)&&(!filter||(filter==='fix'?!!x.fix:!x.fix))),x=>`<div class="spread phone"><b>${esc(x.raw)}</b>${pathBtn(x.path)}</div><p>Línea ${x.line}${page==='broken'?(x.fix?' · Sugerencia → '+esc(x.fix):' · Sin coincidencia única'):' · Primera aparición en la línea '+x.first}</p>`);
 }
+function soundPanel(){
+  const m=S.acoustic||{rows:[],done:0,total:0,skipped:0};
+  const meters=[['Huellas',n(m.done)+' / '+n(m.total)],['Posibles copias',n(m.rows.length)],['Omitidos',n(m.skipped)]];
+  const art=Array.from({length:42},(_,i)=>'<i style="height:'+Math.round(13+57*Math.abs(Math.sin(.42*i)*Math.cos(.15*i))+17*Math.abs(Math.cos(i)))+'%"></i>').join('');
+  const summary=`<section class="sound-banner"><div class="sound-top"><div><small>CHROMAPRINT · LOCAL</small><h2>Huellas de audio</h2><p>${m.at?'Último informe · '+fmt(m.at):'Compara grabaciones en distintos formatos'}</p></div><div class="sound-art" aria-hidden="true">${art}</div></div><div class="sound-numbers">${meters.map(([k,v])=>`<div><b>${v}</b><span>${k}</span></div>`).join('')}</div></section>`;
+  const detail=path=>`<div class="row sound-track">${cover(path)}<div class="grow wrap"><b>${esc(file(path))}</b><p>${esc(dir(path))}</p></div></div>`;
+  const rows=m.rows.filter(r=>has(r.a+' '+r.b));
+  return `<div class="stack">${summary}
+    <section class="panel pad"><div class="spread phone"><div class="grow"><h2>Comparar grabaciones</h2><p class="gap">Desde 20 segundos de audio. Se analiza una pista cada vez y se reutilizan las huellas guardadas.</p></div>${btn('audioInfo',m.paused?'Reanudar análisis':'Analizar huellas','waves','','primary')}</div>
+    ${m.paused?'<div class="gap">'+notice('Análisis detenido. Se conserva el último informe completo.','alert')+'</div>':''}
+    ${m.skipped?'<p class="note gap">Se han omitido archivos cortos, sin señal suficiente o que FFmpeg no ha podido leer.</p>':''}</section>
+    <section class="panel">${m.rows.length?search({},false,'Buscar por canción o carpeta…')+groupPages(rows,r=>`<div class="spread"><b>${Math.floor(r.seconds/60)} min ${r.seconds%60} s</b>${chip(n(r.score)+' % de similitud','blue')}</div>${detail(r.a)}${detail(r.b)}`):empty(m.at?'Sin coincidencias en el último informe':'Todavía no hay resultados','Revisa aquí las parejas similares. Ningún audio se elimina ni se modifica.','waves')}</section>
+    ${notice('El porcentaje compara bits de las huellas, no indica la probabilidad de que dos pistas sean idénticas. Revisa cada pareja antes de decidir.')}</div>`;
+}
+function integrationCards(){
+  const card=(key,label,text)=>{
+    const info=S.integrations?.[key]||{configured:false,message:'Sin configurar'};
+    const ready=info.configured, nav=key==='navidrome';
+    return `<section class="panel pad connection"><div class="spread"><div class="row">${box(nav?'waves':'bell',nav?'blue':'red')}<h2>${label}</h2></div>${chip(!ready?'Sin conectar':info.ok===false?'Revisar':info.ok?'Conectado':'Configurado',info.ok?'green':info.ok===false?'yellow':'gray')}</div>
+      <p>${text}</p>
+      <div class="connection-bottom">
+        ${ready||info.ok===false?`<p class="note" role="status">${esc(info.message)}${info.at?' · '+fmt(info.at):''}</p>`:''}
+        <div class="actions">${ready?btn('connectionTest',nav?'Comprobar':'Enviar prueba',nav?'check':'bell',key,'outline small')+(nav?btn('connectionScan','Reescanear','scan',key,'outline small'):''):''}${btn('connectionGuide',ready?'Ajustes':'Conectar',ready?'settings':'plus',key,ready?'small':'primary small')}</div>
+      </div></section>`;
+  };
+  return '<div class="connection-grid">'+card('navidrome','Navidrome','Actualiza tu servidor de música cuando se detecten cambios en el audio o las listas.')+card('gotify','Gotify','Recibe un aviso con las pistas recuperadas, fallidas y canceladas de cada lote.')+'</div>';
+}
+function connectionGuide(key){
+  const nav=key==='navidrome', label=nav?'Navidrome':'Gotify';
+  modal('Conectar '+label,`<div class="stack"><p>Ejecuta este comando en la carpeta de SPT Music en el servidor.</p>
+    <code class="connection-command">bash conectar.sh ${key}</code>
+    <p>Introduce la URL base accesible desde Docker y ${nav?'una clave de reproductor de un administrador. Para versiones anteriores puedes usar el usuario y la contraseña.':'el token de una aplicación de Gotify creada para SPT Music.'}</p>
+    <p>Recarga el panel y pulsa <b>${nav?'Comprobar':'Enviar prueba'}</b>. La conexión automática queda activa al guardar las credenciales.</p>
+    <p class="note">Para desconectar el servicio, añade <code>--desconectar</code> al comando.</p></div>`,closeBtn()+btn('reload','Recargar','scan','','primary'));
+}
 function duplicates(){
+  const picker=tabs([['','Entradas · '+n(S.repeats.length)],['same','Listas iguales · '+n(S.same.length)],['shared','Compartidas · '+n(S.shared.length)],['copies','Archivos idénticos · '+n(S.copies.length)],['acoustic','Huellas de audio · '+n(S.acoustic?.rows.length||0)]]);
+  if(tab==='acoustic')return picker+soundPanel();
   let subtitle,body='';
   if(!tab){
     subtitle='Dentro de cada lista se conserva la primera referencia a cada ruta. Las demás se pueden revisar antes de quitarlas.';
@@ -223,7 +262,7 @@ function duplicates(){
     subtitle=`Se comparan archivos no vacíos del mismo tamaño mediante SHA-256. ${n(S.pending)} pendientes. Tamaño lógico adicional sin contar enlaces físicos: ${size(S.copies.reduce((t,c)=>t+c.extra,0))}. No se borra audio.`;
     body=(S.pending?'<div class="group">'+btn('deep','Verificar ahora','shield','','primary')+'</div>':'')+groupPages(S.copies.filter(g=>has(g.paths.join(' '))),g=>`<div class="spread"><b>${size(g.size)} por archivo</b>${chip(g.links?g.links+' enlaces físicos':'Copia exacta','blue')}</div>${g.paths.map(x=>`<p>${esc(x)}</p>`).join('')}<small>SHA-256 · ${g.sha}</small>`);
   }
-  return tabs([['','Entradas · '+n(S.repeats.length)],['same','Listas iguales · '+n(S.same.length)],['shared','Compartidas · '+n(S.shared.length)],['copies','Archivos idénticos · '+n(S.copies.length)]])+notice(subtitle)+`<section class="panel">${search()}${body}</section>`;
+  return picker+notice(subtitle)+`<section class="panel">${search()}${body}</section>`;
 }
 function settings(){
   const cfg=S.settings;
@@ -234,7 +273,7 @@ function settings(){
     <p class="note gap">La prueba utiliza archivos temporales. Las listas y la música permanecen intactas.</p>
     <div id="probeResult" role="status" aria-live="polite"></div>`:`<p class="note gap">Para activar la escritura, ejecuta <code>bash permisos.sh escritura</code> en el servidor.</p>`}
     </section>`;
-  return `<div class="stack">${access}<section class="panel pad"><h2>Biblioteca local</h2><dl class="settings"><dt>Carpeta del servidor</dt><dd>${esc(cfg.root)}</dd><dt>Volumen Docker</dt><dd>/music · ${cfg.writable?'Lectura y escritura':'Solo lectura'}</dd><dt>Prefijos reconocidos</dt><dd>${esc(['/music',...cfg.aliases].join(' · '))}</dd><dt>Análisis ligero</dt><dd>${cfg.hours?'Al arrancar y cada '+cfg.hours+' h':'Solo al arrancar'}</dd><dt>Última lectura</dt><dd>${fmt(S.time)}</dd><dt>Caché de audio</dt><dd>${n(S.pending)} archivos pendientes de comparar</dd></dl>${notice('La configuración se lee al iniciar el contenedor. Cambia las rutas y el intervalo en .env. Para cambiar el acceso a la música, usa permisos.sh en el servidor.')}<div class="actions">${btn('deep','Verificar audio','shield')}${btn('inventory','Generar inventario','lists')}${btn('csv','Informe CSV','download')}</div></section>${panel('Avisos de lectura · '+n(S.warnings.length),S.warnings.length?groups(S.warnings,x=>esc(x)):empty('Sin avisos de lectura'))}</div>`;
+  return `<div class="stack">${integrationCards()}${access}<section class="panel pad"><h2>Biblioteca local</h2><dl class="settings"><dt>Carpeta del servidor</dt><dd>${esc(cfg.root)}</dd><dt>Volumen Docker</dt><dd>/music · ${cfg.writable?'Lectura y escritura':'Solo lectura'}</dd><dt>Prefijos reconocidos</dt><dd>${esc(['/music',...cfg.aliases].join(' · '))}</dd><dt>Análisis ligero</dt><dd>${cfg.hours?'Al arrancar y cada '+cfg.hours+' h':'Solo al arrancar'}</dd><dt>Última lectura</dt><dd>${fmt(S.time)}</dd><dt>Caché de audio</dt><dd>${n(S.pending)} archivos pendientes de comparar</dd></dl>${notice('La configuración se lee al iniciar el contenedor. Cambia las rutas y el intervalo en .env. Para cambiar el acceso a la música, usa permisos.sh en el servidor.')}<div class="actions">${btn('deep','Verificar audio','shield')}${btn('inventory','Generar inventario','lists')}${btn('csv','Informe CSV','download')}</div></section>${panel('Avisos de lectura · '+n(S.warnings.length),S.warnings.length?groups(S.warnings,x=>esc(x)):empty('Sin avisos de lectura'))}</div>`;
 }
 function renderBody(){
   let x='';
@@ -277,6 +316,7 @@ function csv(){
   S.repeats.forEach(x=>rows.push(['Repetida',x.path,x.line,x.raw,'Primera en '+x.first]));
   S.missing.forEach(x=>rows.push(['Rota',x.path,x.line,x.raw,x.fix]));
   S.same.forEach(x=>x.paths.forEach(p=>rows.push(['Lista igual',p,'',x.paths[0],x.ordered?'Mismo orden':'Otro orden'])));
+  S.acoustic?.rows.forEach(x=>rows.push(['Huella de audio',x.a,'',x.b,x.score+' %']));
   S.copies.forEach(x=>x.paths.forEach(p=>rows.push(['SHA-256',p,'',x.sha,x.size])));
   S.shared.forEach(x=>rows.push(['Compartida',x.track,'',x.paths.join(' | '),x.paths.length]));
   S.tracks.filter(x=>!x.refs).forEach(x=>rows.push(['Sin lista',x.path,'','',x.size]));
@@ -347,7 +387,7 @@ function showLogin(){
 }
 function progress(st){
   let p=st.progress;$('#progress').hidden=!st.busy;
-  if(st.busy)$('#progress').innerHTML=icon('scan','spin')+esc(p.label||'Analizando…')+(p.total?` · ${n(p.count)} / ${n(p.total)}`:'')+(st.current?`<span class="truncate">${esc(st.current)}</span>${btn('cancelJob','Detener','','','small outline push')}`:'');
+  if(st.busy)$('#progress').innerHTML=icon('scan','spin')+esc(p.label||'Analizando…')+(p.total?` · ${n(p.count)} / ${n(p.total)}`:'')+(st.acoustic?btn('audioStop','Detener','','','small outline push'):st.current?`<span class="truncate">${esc(st.current)}</span>${btn('cancelJob','Detener','','','small outline push')}`:'');
 }
 async function refresh(){
   if(loading)return;
@@ -370,6 +410,20 @@ async function refresh(){
 }
 async function action(a,v,target){
   switch(a){
+    case 'connectionGuide':connectionGuide(v);break;
+    case 'reload':dialog.close();await refresh();break;
+    case 'connectionTest':case 'connectionScan':{
+      target.disabled=true;target.textContent='Conectando…';
+      try{
+        const result=await api('integration',{name:v,mode:a==='connectionScan'?'scan':'test'});
+        await refresh();toast(result.message);
+      }finally{if(target.isConnected)renderBody()}
+      break;
+    }
+    case 'audioInfo':
+      modal('Analizar huellas de audio','<div class="stack"><p>Chromaprint comparará hasta dos minutos de cada pista en el servidor. La primera pasada puede tardar y aumenta la actividad de disco y CPU.</p><p>Puedes detener el análisis y continuar más tarde. Las coincidencias son orientativas y requieren revisión manual.</p></div>',closeBtn()+btn('audioStart','Empezar','waves','','primary'));break;
+    case 'audioStart':await api('acoustic',{});dialog.close();await refresh();break;
+    case 'audioStop':await api('stopAudio',{});target.disabled=true;toast('Se detendrá al terminar el archivo actual.');break;
     case 'probe':{
       const selector=$('#probeFolder'),output=$('#probeResult');
       selector.disabled=target.disabled=true;

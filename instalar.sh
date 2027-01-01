@@ -4,14 +4,16 @@ umask 077
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 source ./comun.sh
 modo=compose
+imagen=false
 acceso=
 for opcion in "$@"; do
   case "$opcion" in
+    --imagen) imagen=true ;;
     --portainer) modo=portainer ;;
     --preparar) modo=preparar ;;
     --lectura) acceso=true ;;
     --escritura) acceso=false ;;
-    *) fallar 'Uso: bash instalar.sh [--portainer|--preparar] [--escritura|--lectura]' ;;
+    *) fallar 'Uso: bash instalar.sh [--portainer|--preparar] [--escritura|--lectura] [--imagen]' ;;
   esac
 done
 [[ "$(id -u)" != 0 ]] || fallar 'Ejecuta el instalador con tu usuario habitual con acceso a Docker, sin sudo.'
@@ -83,10 +85,39 @@ printf 'Clave local guardada en %s/clave. Para verla, usa cat datos/clave\n' "$d
 [[ "$modo" != preparar ]] || exit 0
 docker compose version >/dev/null || fallar 'Hace falta Docker con el complemento Compose v2.'
 docker compose config -q
-docker build --build-arg "INCLUDE_SPOTDL=${CON_SPOTDL:-false}" --tag sptmusic:1.1.1 .
+obtener_imagen() {
+  local nombre=sptmusic:1.2.0
+  local remota="ghcr.io/jgcmurcia/$nombre"
+  local archivo=sptmusic-1.2.0-linux-amd64.tar.gz
+  local base=https://github.com/jgcmurcia/sptmusic/releases/download/v1.2.0
+  [[ "$(uname -m)" == x86_64 ]] || fallar 'La imagen precompilada es para amd64. Omite --imagen para construir en este equipo.'
+  if docker pull "$remota"; then
+    docker image tag "$remota" "$nombre"
+  else
+    printf 'GHCR no disponible. Descargando la imagen de GitHub Releases.\n'
+    command -v curl >/dev/null || fallar 'Se necesita curl para descargar la imagen de Releases.'
+    (
+      carpeta="$(mktemp -d)"
+      trap 'rm -rf -- "$carpeta"' EXIT
+      cd -- "$carpeta"
+      curl -fLSs --retry 3 --proto '=https' --proto-redir '=https' "$base/$archivo.sha256" -o comprobacion
+      read -r suma _ < comprobacion
+      [[ "$suma" =~ ^[0-9a-f]{64}$ ]] || fallar 'La suma publicada no es válida.'
+      curl -fLSs --retry 3 --proto '=https' --proto-redir '=https' "$base/$archivo" -o "$archivo"
+      printf '%s  %s\n' "$suma" "$archivo" | sha256sum --check -
+      docker image load --input "$archivo"
+    )
+  fi
+  docker image inspect "$nombre" >/dev/null
+}
+if [[ "$imagen" == true ]]; then
+  obtener_imagen
+else
+  docker build --build-arg "INCLUDE_SPOTDL=${CON_SPOTDL:-false}" --tag sptmusic:1.2.0 .
+fi
 if [[ "$modo" == portainer ]]; then
   docker compose config | sed '/^name: /d' > portainer.yml
-  printf 'Imagen construida en este host. Usa portainer.yml en Stacks de Portainer, en este mismo Docker Standalone.\n'
+  printf 'Imagen disponible en este host. Usa portainer.yml en Stacks de Portainer, en este mismo Docker Standalone.\n'
 else
   docker compose up -d --force-recreate
   verificar

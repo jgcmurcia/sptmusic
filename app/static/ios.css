@@ -193,3 +193,36 @@ dialog::backdrop{background:#14142357;backdrop-filter:blur(8px)}
   .foot{max-height:30dvh;overflow:auto}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Conexiones y comparación local de grabaciones */
+.connection-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.connection{display:flex;flex-direction:column;gap:14px}
+.connection .iconbox{width:35px;height:35px;border-radius:11px;background:linear-gradient(145deg,#7487ff,#5143d8);color:#fff}
+.connection .iconbox.red{background:linear-gradient(145deg,#ff9264,#f62d60);color:#fff}
+.connection .actions{justify-content:flex-start;gap:5px;flex-wrap:wrap}
+.connection-bottom{margin-top:auto;display:grid;gap:10px}
+.connection-command{display:block;overflow-wrap:anywhere;background:var(--fill);padding:16px;border-radius:15px}
+.sound-banner{background:radial-gradient(ellipse at 84% 14%,#097ea6,transparent 52%),linear-gradient(135deg,#4236ac,#252663 75%);color:white;overflow:hidden;border-radius:23px}
+.sound-top{display:flex;justify-content:space-between;align-items:center;padding:24px 26px;gap:14px}
+.sound-top h2{color:#fff;letter-spacing:-.8px;font-size:28px;margin:6px 0}
+.sound-top small{font-weight:700;letter-spacing:1.6px;font-size:10px;color:#cfd3ff}
+.sound-top p,.sound-numbers span{font-size:13px;color:#efeefe}
+.sound-art{display:flex;gap:1.4%;width:40%;height:100px;align-items:center;mask-image:linear-gradient(90deg,transparent,#000 22%,#000 85%,transparent)}
+.sound-art i{flex:1;background:linear-gradient(#6fffe0,#dbffff,#8ca4ff);border-radius:8px}
+.sound-numbers{display:grid;grid-template-columns:1.3fr 1fr 1fr;background:#0d133841;backdrop-filter:blur(19px);padding:17px 26px;border-top:1px solid #ffffff20}
+.sound-numbers b{display:block;font-size:22px;letter-spacing:-.6px;margin-bottom:4px}
+.sound-numbers div+div{border-left:1px solid #ffffff28;padding-left:22px}
+.sound-track{margin-top:14px}
+@media(max-width:980px){.connection-grid{grid-template-columns:minmax(0,1fr);gap:14px}}
+@media(max-width:610px){
+  .sound-top{padding:18px;position:relative}
+  .sound-top>div:first-child{position:relative;z-index:1}
+  .sound-top h2{font-size:24px}
+  .sound-art{position:absolute;right:5px;top:3px;height:82px;width:32%;opacity:.48}
+  .sound-numbers{padding:15px 16px;grid-template-columns:1.3fr 1.15fr .9fr}
+  .sound-numbers span{font-size:11px}
+  .sound-numbers b{font-size:17px}
+  .sound-numbers div+div{padding-left:10px}
+  .tabs button:nth-child(5):last-child{grid-column:span 2}
+  .connection-grid .actions button{padding:8px 10px}
+}

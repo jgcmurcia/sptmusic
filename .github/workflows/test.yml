@@ -8,6 +8,8 @@ permissions:
   contents: read
 jobs:
   integration:
+    outputs:
+      version: ${{ steps.package.outputs.version }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -38,6 +40,8 @@ jobs:
       - name: Probar la escritura, el historial y los reintentos
         run: |
           bash permisos.sh escritura
+          docker compose exec -T compas ffmpeg -v error -f lavfi -i anoisesrc=seed=231:color=pink -t 25 -threads 1 /music/Brisa/Ensayo.flac
+          docker compose exec -T compas ffmpeg -v error -i /music/Brisa/Ensayo.flac -threads 1 /music/Niebla/Prueba.mp3
           python3 tests/browser.py --write
           test -z "$(find "$RUNNER_TEMP/library" -name '.spt-probe-*' -print -quit)"
       - name: Guardar capturas de la biblioteca de prueba
@@ -52,4 +56,96 @@ jobs:
         if: always()
         run: |
           docker compose logs --tail 80 compas
+          docker compose down
+      - name: Preparar la distribución de una versión nueva
+        id: package
+        if: success() && github.ref == 'refs/heads/main' && github.repository == 'jgcmurcia/sptmusic'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(docker image inspect sptmusic:1.2.0 --format '{{ index .Config.Labels "org.opencontainers.image.version" }}')"
+          [[ "$version" = "1.2.0" ]]
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "La versión ya se distribuyó."
+            exit 0
+          fi
+          mkdir -p dist
+          cd dist
+          file="sptmusic-$version-linux-amd64.tar.gz"
+          docker image save "sptmusic:$version" | gzip -1 > "$file"
+          sha256sum "$file" > "$file.sha256"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Pasar la imagen probada al trabajo de publicación
+        if: steps.package.outputs.version != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-amd64
+          path: dist/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+  publish:
+    needs: integration
+    if: needs.integration.outputs.version != '' && github.ref == 'refs/heads/main' && github.repository == 'jgcmurcia/sptmusic'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    concurrency: sptmusic-release
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.integration.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: docker-amd64
+      - name: Verificar la imagen y probarla sin acceso a la red
+        run: |
+          set -euo pipefail
+          file="sptmusic-$VERSION-linux-amd64.tar.gz"
+          sha256sum --check "$file.sha256"
+          docker image load --input "$file"
+          docker run --rm --network none "sptmusic:$VERSION" python -c "import acoustic, integrations, server"
+          docker run --rm --network none "sptmusic:$VERSION" ffmpeg -hide_banner -muxers | grep -w chromaprint
+      - name: Distribuir el archivo Docker en GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          file="sptmusic-$VERSION-linux-amd64.tar.gz"
+          gh release create "v$VERSION" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "SPT Music $VERSION" \
+            --notes 'Imagen Docker para Linux amd64 con spotDL, FFmpeg y Chromaprint. Incluye integración opcional con Navidrome y Gotify, comparación acústica local y caché reanudable. Ejecuta `bash instalar.sh --imagen` desde el proyecto actualizado. Para Portainer añade `--portainer`. Las claves se configuran únicamente en tu servidor.'
+      - name: Publicar en GitHub Container Registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="ghcr.io/$GITHUB_REPOSITORY"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          for tag in "$VERSION" latest; do
+            docker image tag "sptmusic:$VERSION" "$repo:$tag"
+            docker push "$repo:$tag"
+          done
+  verify:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Comprobar la instalación pública desde cero y el YAML de Portainer
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/music"
+          MUSIC_DIR="$RUNNER_TEMP/music" BIND_IP=127.0.0.1 bash instalar.sh --imagen --escritura
+          docker compose exec -T compas spotdl --version
+          docker compose exec -T compas python -c 'import acoustic, integrations'
+          bash permisos.sh escritura --portainer
+          docker compose -f portainer.yml config --quiet
           docker compose down

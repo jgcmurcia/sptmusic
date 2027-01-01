@@ -31,6 +31,21 @@ with sync_playwright() as pw:
         p.set_viewport_size({'width':w,'height':h})
         for tab in ['lists','music','copy','broken','time','settings','catalog','downloads','home']:
             go(tab)
+            if tab=='settings':
+                p.screenshot(path=dest/f'conexiones-{w}.png',animations='disabled')
+                act('connectionGuide','gotify')
+                p.get_by_text('bash conectar.sh gotify').wait_for()
+                act('close',container='.title')
+            if tab=='copy':
+                act('tab','acoustic')
+                assert p.evaluate('document.documentElement.scrollWidth') <= w,(tab,w)
+                if write and w==390:
+                    act('audioInfo')
+                    act('audioStart')
+                    p.get_by_text('similitud',exact=False).first.wait_for(timeout=30000)
+                    p.locator('.sound-track').first.wait_for()
+                p.screenshot(path=dest/f'huellas-{w}.png',full_page=True,animations='disabled')
+                act('tab','')
             if tab in ('downloads','home','copy'):
                 p.screenshot(path=dest/f'{tab}-{w}.png',full_page=w>815,animations='disabled')
                 if w==390 and tab in ('home','downloads'):

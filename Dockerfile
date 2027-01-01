@@ -2,8 +2,9 @@ FROM python:3.12-slim-bookworm AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 LANG=C.UTF-8
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    bash coreutils findutils util-linux ca-certificates tzdata \
-    && rm -rf /var/lib/apt/lists/*
+    bash ffmpeg coreutils findutils util-linux ca-certificates tzdata \
+    && rm -rf /var/lib/apt/lists/* \
+    && ffmpeg -hide_banner -muxers | grep -w chromaprint
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app/ ./
@@ -21,11 +22,11 @@ COPY tests/ /tmp/tests/
 RUN python -m unittest discover -s /tmp/tests -v && touch /tmp/verificado
 
 FROM base AS gestor
+LABEL org.opencontainers.image.source="https://github.com/jgcmurcia/sptmusic" \
+      org.opencontainers.image.title="SPT Music" org.opencontainers.image.version="1.2.0"
 ARG INCLUDE_SPOTDL=false
 RUN if [ "$INCLUDE_SPOTDL" = true ]; then \
-      apt-get update && apt-get install -y --no-install-recommends ffmpeg \
-      && rm -rf /var/lib/apt/lists/* \
-      && python -m venv /opt/motor && /opt/motor/bin/pip install --no-cache-dir 'spotdl>=4,<5' \
+      python -m venv /opt/motor && /opt/motor/bin/pip install --no-cache-dir 'spotdl>=4,<5' \
       && /opt/motor/bin/spotdl --version; fi
 ENV PATH="/usr/local/bin:/opt/motor/bin:${PATH}"
 COPY --from=comprobaciones /tmp/verificado /app/.verificado

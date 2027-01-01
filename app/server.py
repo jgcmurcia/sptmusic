@@ -7,12 +7,15 @@ import logging
 import os
 import secrets
 import time
+from threading import Event
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from aiohttp import web
 
 from changes import Changes
+from acoustic import Acoustic
+from integrations import Integrations, changed, NAMES
 from access import configured_write, mount_allows_write, probe
 from downloads import Downloads, last_logs
 from library import CAT, DEFAULT_MUSIC, Index, MAX_SIZE, read_regular, require, stamp
@@ -35,6 +38,10 @@ class Service:
         self.sessions, self.failed = {}, []
         self.idx, self.task, self.timer = None, None, None
         self.downloads = Downloads(self.data, writable)
+        self.acoustic = Acoustic(self.data)
+        self.stop_audio = Event()
+        self.listening = False
+        self.integrations = Integrations(self.data)
         self.cron_task = None
         self.progress = {}
         self.error = ''
@@ -42,25 +49,28 @@ class Service:
 
     def status(self):
         return dict(busy=bool(self.task and not self.task.done()), progress=self.progress,
-                    version=self.version, error=self.error, current=self.downloads.current)
+                    version=self.version, error=self.error, current=self.downloads.current, acoustic=self.listening)
 
     def report(self, label, count=0, total=0):
         self.progress = dict(label=label, count=count, total=total)
 
-    def start(self, deep=False, change=None, job=None):
+    def start(self, deep=False, change=None, job=None, acoustic=False):
         require(not self.status()['busy'], 'Ya hay una operación en curso.')
         self.error = ''
         self.report('Preparando análisis')
         if job:
             require(self.idx and self.writable, 'Activa la escritura para recuperar archivos.')
             self.downloads.cancel.clear()
-        self.task = asyncio.create_task(self.run(deep, change, job))
+        self.stop_audio.clear()
+        self.listening = acoustic
+        self.task = asyncio.create_task(self.run(deep, change, job, acoustic))
 
-    async def run(self, deep, change, job=None):
+    async def run(self, deep, change, job=None, acoustic=False):
+        stats = None
         try:
             if job:
                 self.report('Revisando descargas')
-                await asyncio.to_thread(self.downloads.batch, self.idx, *job, self.report)
+                stats = await asyncio.to_thread(self.downloads.batch, self.idx, *job, self.report)
             if change:
                 self.report('Guardando cambios')
                 await asyncio.to_thread(self.editor().apply, change)
@@ -69,13 +79,28 @@ class Service:
                     return
             idx = Index(self.music, self.data, self.aliases)
             await asyncio.to_thread(idx.run, deep, self.report)
+            modified = bool(change or (stats and stats['ok']) or changed(self.idx,idx))
             self.idx = idx
+            if modified or stats:
+                self.report('Actualizando integraciones')
+                await self.integrations.notify(modified,stats)
+            if acoustic:
+                await asyncio.to_thread(self.acoustic.scan,idx,self.report,self.stop_audio)
+                # Reconciliar los cambios externos durante un análisis prolongado.
+                fresh = Index(self.music,self.data,self.aliases)
+                await asyncio.to_thread(fresh.run,False,self.report)
+                if changed(idx,fresh):
+                    await self.integrations.notify(True)
+                self.idx = fresh
             self.version += 1
         except Exception as e:
             self.error = str(e) or 'Error en la operación.'
+            if job:
+                await self.integrations.request('gotify',message='No se ha podido completar el lote. Revisa SPT Music.',priority=6)
             if not isinstance(e, ValueError):
                 logging.exception('Operación interrumpida')
         finally:
+            self.listening = False
             self.progress = {}
 
     def editor(self):
@@ -84,7 +109,8 @@ class Service:
 
     def snapshot(self):
         ed = self.editor()
-        return dict(**ed.idx.summary, downloads=self.downloads.snapshot(ed.idx), catalog=ed.detail(CAT), history=ed.history(),
+        return dict(**ed.idx.summary, acoustic=self.acoustic.snapshot(ed.idx), integrations=self.integrations.snapshot(),
+                    downloads=self.downloads.snapshot(ed.idx), catalog=ed.detail(CAT), history=ed.history(),
                     settings=dict(writable=self.writable, uid=os.geteuid(), gid=os.getegid(), root=self.aliases[0] if self.aliases else str(self.music),
                                   hours=self.hours, aliases=self.aliases), version=self.version)
 
@@ -111,6 +137,7 @@ class Service:
 
     async def stop(self, _):
         self.downloads.cancel.set()
+        self.stop_audio.set()
         if self.cron_task:
             self.cron_task.cancel()
             await asyncio.gather(self.cron_task,return_exceptions=True)
@@ -207,6 +234,22 @@ async def api(request):
             return respond(await asyncio.to_thread(s.editor().detail, request.query['path']))
         if action == 'defaults':
             return respond({'text': (ASSETS.parent / 'defaults.txt').read_text(encoding='utf-8')})
+    elif action == 'integration':
+        name = body.get('name')
+        mode = body.get('mode')
+        require(name in NAMES and (mode=='test' or (name=='navidrome' and mode=='scan')), 'Acción desconocida.')
+        require(not s.status()['busy'] and not s.integrations.locks[name].locked(),'Espera al final de la operación.')
+        result = await s.integrations.request(name,scan=mode=='scan')
+        require(result is not None, 'Primero configura el servicio en el servidor.')
+        s.version += 1
+        return respond(result)
+    elif action == 'acoustic':
+        s.start(acoustic=True)
+        return respond({'ok':True},202)
+    elif action == 'stopAudio':
+        require(s.listening, 'No hay un análisis acústico en curso.')
+        s.stop_audio.set()
+        return respond({'ok':True})
     elif action == 'probe':
         folder = body.get('folder', '.')
         require(s.idx and isinstance(folder, str) and folder in s.idx.folders, 'Carpeta no indexada.')
