@@ -88,6 +88,12 @@ En una instalación de Compose ya actualizada, cambia el acceso sin reconstruir 
 
 ## Comparar versiones y limpiar por lotes
 
+[![Comparación de dos grupos, con un FLAC y un MP3 elegidos y dos casillas marcadas](docs/imagenes/comparar.png)](docs/imagenes/comparar.png)
+
+[Ver la comparación en el móvil](docs/imagenes/comparar-movil.png) · [Verla en el ordenador](docs/imagenes/comparar.png)
+
+La casilla de la izquierda incluye el grupo en el lote. La tarjeta en verde indica qué archivo se conserva. En el ejemplo, la maqueta se queda en FLAC y para la otra grabación se ha elegido el MP3.
+
 Desde cualquier M3U compatible, abre **Comparar versiones**. Para revisar una carpeta o toda la biblioteca ve a **Duplicados → Por calidad**. Se agrupan archivos de la misma carpeta que comparten nombre sin extensión, sin distinguir mayúsculas. Se reconoce un sufijo como ` (1)` si existe también el original sin número. Las etiquetas como «Maqueta», «Remix» o «Directo» forman parte del nombre y se conservan.
 
 1. Elige la tarjeta que quieras conservar. La propuesta prioriza códecs sin pérdida, con preferencia por FLAC, y el bitrate entre formatos con pérdida. Los datos se leen con FFprobe y se guardan en caché. Los metadatos de un FLAC por sí solos no acreditan la calidad del original.
