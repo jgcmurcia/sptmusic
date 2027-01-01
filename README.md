@@ -1,10 +1,30 @@
-# SPT Music
+# <img src="app/static/mark.svg" width="36" alt=""> SPT Music
 
 [![Docker y navegador](https://github.com/jgcmurcia/sptmusic/actions/workflows/test.yml/badge.svg)](https://github.com/jgcmurcia/sptmusic/actions/workflows/test.yml)
 
-Gestor local de música y listas M3U/M3U8 con interfaz en español, apariencia clara y oscura, navegación móvil y seguimiento de spotDL. El primer arranque monta la música en **solo lectura**. El catálogo, la caché, la programación y las copias viven en un directorio aparte.
+Organiza tus listas **M3U y M3U8** desde el móvil o el ordenador. Detecta duplicados, repara rutas rotas y compara el estado de spotDL con los archivos del disco. El panel se ejecuta en tu servidor con Docker.
 
-**[Instalación](#instalación) · [Descargas y cron](#descargas-y-cron) · [Portainer](#portainer-como-alternativa-de-despliegue) · [Biblioteca](#qué-hacer-en-la-primera-revisión)**
+**[Capturas](#capturas) · [Instalación](#instalación) · [Permisos](#permisos-de-escritura) · [Descargas y cron](#descargas-y-cron) · [Portainer](#portainer-como-alternativa-de-despliegue) · [Primera revisión](#qué-hacer-en-la-primera-revisión)**
+
+## Capturas
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/imagenes/biblioteca-oscura.png">
+  <img src="docs/imagenes/biblioteca.png" alt="Panel de la biblioteca con los archivos de audio, el estado de las descargas y las listas que requieren revisión" width="100%">
+</picture>
+
+Capturas de Chromium con datos ficticios. Abre la biblioteca en [modo claro](docs/imagenes/biblioteca.png) o [modo oscuro](docs/imagenes/biblioteca-oscura.png).
+
+| Biblioteca | Descargas | Programación |
+| :---: | :---: | :---: |
+| <img src="docs/imagenes/movil-biblioteca.png" width="260" alt="Resumen de la biblioteca en el móvil"> | <img src="docs/imagenes/movil-descargas.png" width="260" alt="Progreso de las listas y seguimiento de descargas"> | <img src="docs/imagenes/movil-horario.png" width="260" alt="Horario y límites de los reintentos"> |
+
+<details>
+<summary>Ver cómo se revisan los duplicados antes de guardar una lista</summary>
+
+![Comparación de la lista original con la propuesta de limpieza](docs/imagenes/limpieza.png)
+
+</details>
 
 ## Instalación
 
@@ -17,7 +37,9 @@ MUSIC_DIR=/ruta/real/de/musica bash instalar.sh
 cat datos/clave
 ```
 
-Sustituye el valor de `MUSIC_DIR` por la ruta del servidor. El instalador comprueba que exista, genera una clave aleatoria y un archivo `.env`, construye `sptmusic:1.1.0`, ejecuta las pruebas e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
+Sustituye el valor de `MUSIC_DIR` por la ruta del servidor. Las instalaciones nuevas permiten **lectura y escritura** en esa carpeta. Para empezar en solo lectura, añade `--lectura` a la orden de instalación.
+
+El instalador comprueba que exista la carpeta, genera una clave aleatoria y un archivo `.env`, construye `sptmusic:1.1.1`, ejecuta las pruebas e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
 
 El puerto inicial es **8787**. Se usa la IPv4 privada de salida o, cuando no se detecta, `127.0.0.1`. Revisa la dirección en la consola. Para elegir la interfaz, el puerto o una raíz de montaje que deba estar disponible, añade `BIND_IP`, `WEB_PORT` y `MUSIC_MOUNT` en la primera instalación. En un disco externo conviene indicar el punto de montaje.
 
@@ -28,6 +50,28 @@ MUSIC_MOUNT=/mnt/disco MUSIC_DIR=/mnt/disco/musica BIND_IP=127.0.0.1 WEB_PORT=87
 El modo `--preparar` permite revisar `.env` antes de construir. Si ya existe, se respetan sus ajustes. Para actualizar, haz una copia de `datos` y de `.env`, ejecuta `git pull --ff-only` y repite el instalador con las opciones de motor que uses. La actualización conserva los datos y reinicia la sesión.
 
 El acceso web es HTTP con clave y sesión de 24 horas. Úsalo en tu red de confianza. Si usas un proxy HTTPS, conserva la cabecera Host original y sirve la aplicación desde la raíz de un subdominio. Para limitar el puerto al propio servidor configura `BIND_IP=127.0.0.1`. No abras el puerto directamente a Internet.
+
+## Permisos de escritura
+
+**Si actualizas una instalación anterior**, se respeta el valor guardado en `.env`. Para actualizar con Docker Compose, habilitar la escritura y conservar el motor opcional spotDL, ejecuta desde la carpeta del proyecto tras hacer una copia de `.env` y `datos/`.
+
+```bash
+git pull --ff-only
+CON_SPOTDL=true bash instalar.sh --escritura
+```
+
+Si solo gestionas archivos locales, puedes omitir `CON_SPOTDL=true`. Para Portainer, añade `--portainer` al instalador y sustituye el YAML del stack por el nuevo `portainer.yml`.
+
+El instalador de Compose comprueba la raíz de la biblioteca. Para verificar una subcarpeta, abre **Configuración**, selecciona la carpeta y pulsa **Probar escritura**. El panel usa los permisos reales del contenedor para crear, reemplazar, enlazar y retirar archivos temporales. Las listas y la música quedan intactas durante la prueba.
+
+Si falla, revisa el UID y el GID que muestra el panel, los permisos de acceso y escritura de esa carpeta, el espacio libre y la compatibilidad del disco con enlaces físicos. El instalador conserva los propietarios y permisos de la biblioteca. El sistema de archivos raíz del contenedor sigue en solo lectura.
+
+En una instalación de Compose ya actualizada, cambia el acceso sin reconstruir la imagen. Cada orden recrea el contenedor y requiere iniciar sesión otra vez. Tus copias, el catálogo y la programación permanecen en `datos/`.
+
+| Modo | Comando |
+| --- | --- |
+| Lectura y escritura | `bash permisos.sh escritura` |
+| Solo lectura | `bash permisos.sh lectura` |
 
 ## Descargas y cron
 
@@ -53,7 +97,7 @@ También puedes copiar los archivos `.spotdl` y `*_spotdl_*.log` a `datos/import
 1. Revisa **Pendientes**. Una ruta rota con una coincidencia local se deja para reparación. Las URL, los archivos ya existentes y los identificadores ambiguos se excluyen del proceso automático.
 2. Para utilizar una copia propia coloca el archivo en `datos/entrada/` con la ruta relativa de destino. Por ejemplo, `datos/entrada/Viaje/Tema.wav` cubrirá `Viaje/Tema.wav` si la pista falta. Se copia sin eliminar el original.
 3. Para el motor opcional instala con `CON_SPOTDL=true bash instalar.sh`. Esto añade spotDL y FFmpeg. Para autorizar **solo pistas propias o de dominio público**, añade cada ID de pista de 22 caracteres a `datos/permitidos.txt`, uno por línea. El panel muestra los ID que lee del fichero de sincronización. Una dirección en una M3U no autoriza una descarga. La carpeta de entrada tiene prioridad sobre el motor.
-4. Si necesitas escribir, ejecuta `bash permisos.sh escritura` y entra de nuevo. Analiza la biblioteca y prueba **Reintentar** con una pista. El proceso comprueba otra vez el disco antes de escribir y nunca sustituye un archivo presente.
+4. Comprueba los [permisos de escritura](#permisos-de-escritura), analiza la biblioteca y prueba **Reintentar** con una pista. El proceso comprueba otra vez el disco antes de escribir y nunca sustituye un archivo presente.
 5. Abre **Programar**. El cron empieza desactivado. Elige la frecuencia, el número de intentos y el tamaño del lote. La configuración persiste en `datos/descargas.sqlite3`.
 
 | Expresión | Ejecución en la zona configurada |
@@ -97,14 +141,6 @@ Para cambiar el montaje desde esta modalidad, ejecuta `bash permisos.sh escritur
 - **Inventario local** incluye el audio de una carpeta y sus subcarpetas, ordenado por nombre. Los destinos son `Carpeta/Carpeta.local.m3u` y, para la raíz, `Biblioteca.local.m3u`. Se mantiene el archivo principal por separado. Navidrome puede mostrar ambos como listas distintas.
 - El panel jamás ofrece borrar archivos de audio. Al habilitar la escritura, el volumen de Docker pasa a lectura y escritura y se aplican los permisos Unix de tu usuario. El editor modifica listas M3U y M3U8. La cola solo crea archivos ausentes. Los motores opcionales de la consola operan por separado.
 
-Para permitir guardar listas con el despliegue de Compose, ejecuta lo siguiente.
-
-```bash
-bash permisos.sh escritura
-```
-
-Para volver al montaje protegido, ejecuta `bash permisos.sh lectura`. Ambos comandos recrean el contenedor e invalidan la sesión. La configuración, el catálogo y las copias se conservan.
-
 Cada sustitución desde el panel guarda los bytes anteriores en `datos/backups`. La escritura se realiza mediante un archivo temporal en el mismo directorio y un reemplazo atómico. Si cambian las listas o el resultado calculado después de la vista previa se rechaza la operación. **Historial → Ver copia** permite comprobar y restaurar una versión. Las creaciones no tienen una versión anterior. Los procesos ajenos al panel pueden cambiar archivos sin dejar historial. Conserva una copia independiente de la música y del directorio `datos`.
 
 ## Rutas y catálogo del script
@@ -117,7 +153,7 @@ Cada sustitución desde el panel guarda los bytes anteriores en `datos/backups`.
 | MUSIC_DIR | `/srv/music` | Carpeta del host que se monta en `/music` |
 | DATA_DIR | `datos` dentro del proyecto, en ruta absoluta | Montaje `/data` con clave, catálogo, caché y copias |
 | APP_UID / APP_GID | Usuario y grupo del instalador | Permisos dentro del contenedor |
-| MUSIC_READ_ONLY | `true` | Montaje de música protegido |
+| MUSIC_READ_ONLY | `false` | Permite guardar en la biblioteca. Usa `true` para montar la música en solo lectura |
 | WEB_PORT | `8787` | Puerto publicado en la dirección BIND_IP |
 | SCAN_HOURS | `12` | Intervalo de análisis ligero. El valor cero deja el análisis al inicio y el manual |
 | M3U_PREFIXES | Vacío | Otras raíces absolutas separadas por una barra vertical |
