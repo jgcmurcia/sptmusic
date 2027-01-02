@@ -37,7 +37,7 @@ En este ejemplo, las dos codificaciones de una señal de prueba obtuvieron un 97
 
 ## Instalación
 
-En Linux **amd64** puedes instalar la [imagen Docker 1.5.0](https://github.com/jgcmurcia/sptmusic/releases/tag/v1.5.0) sin compilar. Incluye spotDL, FFmpeg y Chromaprint. Se necesitan Git, Bash, curl, Docker Compose v2, un usuario normal con acceso a Docker y una carpeta de música existente. El análisis local funciona sin Internet después de instalar.
+En Linux **amd64** puedes instalar la [imagen Docker 1.6.0](https://github.com/jgcmurcia/sptmusic/releases/tag/v1.6.0) sin compilar. Incluye spotDL, FFmpeg y Chromaprint. Se necesitan Git, Bash, curl, Docker Compose v2, un usuario normal con acceso a Docker y una carpeta de música existente. El análisis local funciona sin Internet después de instalar.
 
 ```bash
 git clone https://github.com/jgcmurcia/sptmusic.git
@@ -48,9 +48,9 @@ cat datos/clave
 
 Sustituye el valor de `MUSIC_DIR` por la ruta del servidor. Las instalaciones nuevas permiten **lectura y escritura** en esa carpeta. Para empezar en solo lectura añade `--lectura`.
 
-El instalador comprueba la carpeta, genera una clave aleatoria y un archivo `.env`, carga `sptmusic:1.5.0` e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
+El instalador comprueba la carpeta, genera una clave aleatoria y un archivo `.env`, carga `sptmusic:1.6.0` e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
 
-- **Imagen precompilada.** La opción `--imagen` intenta descargar `ghcr.io/jgcmurcia/sptmusic:1.5.0`. Si el registro requiere autenticación o falla, descarga la misma imagen desde GitHub Releases, verifica su suma SHA-256 y la importa con Docker. Deja espacio temporal para el archivo comprimido.
+- **Imagen precompilada.** La opción `--imagen` intenta descargar `ghcr.io/jgcmurcia/sptmusic:1.6.0`. Si el registro requiere autenticación o falla, descarga la misma imagen desde GitHub Releases, verifica su suma SHA-256 y la importa con Docker. Deja espacio temporal para el archivo comprimido.
 - **Compilación local.** Para compilar en el host omite `--imagen`. Se incluyen FFmpeg y Chromaprint. Añade `CON_SPOTDL=true` delante de `bash instalar.sh` para incorporar también spotDL. Durante la construcción se ejecutan las pruebas.
 - **Actualización.** Si ya tienes una instalación, conserva una copia de `.env` y `datos/`, entra en la carpeta del proyecto y ejecuta `git pull --ff-only` seguido de `bash instalar.sh --imagen`. Los ajustes de acceso se mantienen y tendrás que volver a iniciar sesión.
 
@@ -166,7 +166,7 @@ Desde cualquier M3U compatible, abre **Comparar versiones**. Para revisar una ca
 
 1. Elige la tarjeta que quieras conservar. La propuesta prioriza códecs sin pérdida, con preferencia por FLAC, y el bitrate entre formatos con pérdida. Los datos se leen con FFprobe y se guardan en caché. Los metadatos de un FLAC por sí solos no acreditan la calidad del original.
 2. Pulsa **Revisar grupo** para una única decisión, o usa las casillas y **Revisar** para un lote. Al filtrar, la casilla superior afecta a todos los resultados elegibles, incluidas otras páginas. Los grupos marcados antes de filtrar siguen seleccionados. Revisa el contador total antes de confirmar.
-3. **Solo listas** puede sustituir una ruta MP3 por el FLAC del mismo nombre y carpeta aunque la lista solo mencione el MP3. Conserva la posición de la primera entrada y retira repeticiones con sus etiquetas asociadas. Los inventarios `.local.m3u` recuerdan la decisión mientras los archivos no cambien. Si seleccionas una M3U, solo se modifica esa lista. Si eliges una carpeta, se revisan las referencias de esa carpeta en todas las M3U. Se muestran las listas omitidas y se conserva todo el audio.
+3. **Solo listas** puede sustituir una ruta MP3 por el FLAC de la misma carpeta aunque la lista solo mencione el MP3. También reconoce el nombre con artista y título en orden inverso. Conserva la posición de la primera entrada y retira repeticiones con sus etiquetas asociadas. Los inventarios `.local.m3u` recuerdan la decisión mientras los archivos no cambien. Si seleccionas una M3U, solo se modifica esa lista. Si eliges una carpeta, se revisan las referencias de esa carpeta en todas las M3U. Se muestran las listas omitidas y se conserva todo el audio.
 4. **Listas y disco** actualiza las M3U afectadas en toda la biblioteca y traslada las copias descartadas a la papelera. Para la retirada por lotes, ejecuta antes **Huellas de audio → Analizar huellas** o **Verificar audio**. Se exige coincidencia acústica o de contenido y confirmación de los traslados. Las huellas son orientativas. Revisa las versiones antes de confirmar.
 5. **Solo individual** aparece si las duraciones difieren en más de tres segundos. Las copias podrían ser grabaciones distintas. Ninguna viene preseleccionada. Elige la que quieres conservar y pulsa **Revisar grupo**. La decisión manual permite actuar aunque las huellas no coincidan. Requiere confirmar la diferencia de duración y, si usas la papelera, confirmar además el traslado. Los archivos ilegibles siguen excluidos.
 6. **Revisar cambios** distingue rutas sustituidas, entradas eliminadas, listas afectadas, archivos enviados a papelera y espacio potencialmente recuperable. La papelera sigue ocupando espacio. Cambiar de modo borra las marcas para evitar que una selección de listas pase a retirar audio.
@@ -209,7 +209,18 @@ Recarga el panel después de guardar. La conexión queda activa desde el momento
 
 ## Descargas y cron
 
-**Descargas → Playlists** compara los registros de sincronización de spotDL con los archivos locales. El porcentaje cuenta apariciones por lista y considera disponible un archivo de tamaño mayor que cero con el mismo título y artista en la carpeta esperada. Revisa las diferencias de nombres, formatos, artistas múltiples y caracteres especiales antes de interpretar una ausencia. Los inventarios locales no permiten descubrir pistas que nunca llegaron a descargarse sin una lista de referencia.
+**Descargas → Carpetas** reúne las carpetas con música o M3U en el primer nivel, el catálogo, los enlaces `url.txt` y los estados de spotDL. Al analizar solo se leen archivos locales. Cada fila separa los archivos de audio en disco del número de pistas de la referencia. Si hay tres copias de una pista, cuentan como tres archivos y una coincidencia. Una misma pista en varias listas cuenta una vez por aparición. **Pendientes** incluye también las rutas rotas de las M3U y puede superar las ausencias de la referencia.
+
+[![Carpetas y referencias de spotDL](docs/imagenes/inventarios16.png)](docs/imagenes/inventarios16.png)
+
+[Ver la vista móvil](docs/imagenes/inventarios16-movil.png) · [Comparar tres copias con el nombre invertido](docs/imagenes/inverso16.png)
+
+1. Pulsa **Actualizar inventario** y revisa el enlace. El catálogo tiene prioridad sobre `url.txt`. Si faltan ambos, se acepta una única consulta de Spotify del estado de sincronización. Se admiten enlaces de playlist, artista, álbum y canción con un ID de 22 caracteres. La aplicación descarta los parámetros de uso compartido. Las URL de las M3U quedan fuera.
+2. **Consultar** pide los metadatos a través de spotDL. Puede tardar hasta tres minutos. La consulta puede estar limitada por el proveedor, la disponibilidad de la lista o las restricciones de la cuenta. Las referencias nuevas se guardan en `datos/referencias/` y solo se usan si coinciden con el enlace actual y son al menos tan recientes como el estado de spotDL. Si falla la consulta o viene vacía, se conserva la referencia anterior. Sin una referencia disponible se muestra **Sin referencia**, aunque haya música en disco.
+3. **Pendientes** filtra la cola por carpeta. **Descargar** revisa las pistas con origen local o permiso permanente en esa carpeta y permite confirmar el lote. El botón **M3U** prepara un inventario `.local.m3u` con vista previa. Las descargas conservan tus M3U existentes. Puedes generar el inventario después de recuperar pistas.
+4. **Comparar** abre la revisión en esa carpeta. El gestor reconoce tanto `Título - Artista` como `Artista - Título` con un único separador. Mantiene los subtítulos y las ediciones con varios separadores en grupos independientes. Si una ruta rota tiene varias alternativas en la carpeta, se bloquea la recuperación automática para evitar otra copia. Revisa las versiones y sus huellas antes de mover audio.
+
+Los nombres de archivo y los datos de artista pueden variar. El recuento requiere archivos con contenido en la carpeta esperada. Un nombre coincidente por sí solo no garantiza que las grabaciones sean iguales.
 
 **Descargas → Registros de spotDL** muestra los contadores de los últimos 12 registros de la consola y se actualiza cada seis segundos mientras está abierto. Es un resumen de mensajes. Los errores repetidos pueden corresponder a una misma pista. **Actividad** guarda los resultados de la cola y muestra los 100 eventos más recientes.
 
@@ -226,13 +237,30 @@ CON_SPOTDL=true bash instalar.sh
 
 También puedes copiar los archivos `.spotdl` y `*_spotdl_*.log` a `datos/importados/` y pulsar **Analizar biblioteca**. El archivo `Viaje.spotdl` se asocia a la carpeta `Viaje/`. Los archivos activos de `datos/sync/` tienen prioridad sobre los importados con el mismo nombre. Se reconocen el objeto JSON con `songs` y las listas JSON de canciones. La plantilla esperada de la consola es `Título - Artista.extensión`.
 
+Si mantienes el script anterior, puedes añadir estos valores en el servicio `compas` de Compose o Portainer, integrándolos en las secciones existentes. Sustituye la ruta de origen por la carpeta de sincronización que ya exista. El usuario del contenedor necesita acceso de lectura.
+
+```yaml
+environment:
+  LEGACY_SYNC: /legacy-sync
+volumes:
+  - type: bind
+    source: /ruta/anterior/sync
+    target: /legacy-sync
+    read_only: true
+    bind:
+      create_host_path: false
+```
+
+La fuente **Anterior** se consulta sin modificarla. Si existe una copia en `datos/importados`, se utiliza la de fecha más reciente. Un archivo del mismo nombre en `datos/sync` tiene prioridad sobre ambos. Cada carpeta se cuenta una sola vez.
+
 ### Recuperar solo lo que falta
 
 1. Revisa **Pendientes**. Una ruta rota con una coincidencia local se deja para reparación. Las URL, los archivos ya existentes y los identificadores ambiguos se excluyen del proceso automático.
 2. Para utilizar una copia propia coloca el archivo en `datos/entrada/` con la ruta relativa de destino. Por ejemplo, `datos/entrada/Viaje/Tema.wav` cubrirá `Viaje/Tema.wav` si la pista falta. Se copia sin eliminar el original.
 3. La imagen precompilada incluye el motor opcional. Si compilas localmente puedes añadirlo con `CON_SPOTDL=true bash instalar.sh`. Para autorizar **solo pistas propias o de dominio público**, añade cada ID de pista de 22 caracteres a `datos/permitidos.txt`, uno por línea. El panel muestra los ID que lee del fichero de sincronización. Una dirección en una M3U no autoriza una descarga. La carpeta de entrada tiene prioridad sobre el motor.
-4. Comprueba los [permisos de escritura](#permisos-de-escritura), analiza la biblioteca y prueba **Reintentar** con una pista. El proceso comprueba otra vez el disco antes de escribir y nunca sustituye un archivo presente.
-5. Abre **Programar**. El cron empieza desactivado. Elige la frecuencia, el número de intentos y el tamaño del lote. La configuración persiste en `datos/descargas.sqlite3`.
+4. Comprueba los [permisos de escritura](#permisos-de-escritura), analiza la biblioteca y prueba **Descargar** con una pista preparada. El proceso comprueba otra vez el disco antes de escribir y nunca sustituye un archivo presente.
+5. Opcionalmente, `WEB_OWN_TRACKS=true` habilita una confirmación web por pista propia o de dominio público con identificador inequívoco. Cualquier usuario que haya iniciado sesión puede confirmar ese intento. La autorización se limita a ese identificador y destino, sin modificar `permitidos.txt`. En el Compose genérico está desactivada por defecto. Elige `false` si compartes el acceso y quieres que solo el administrador del servidor autorice las pistas de spotDL.
+6. Abre **Programar**. El cron empieza desactivado. Revisa el disco y reintenta las ausencias autorizadas a partir de las referencias disponibles. Las consultas de metadatos nuevas se inician a mano. Elige la frecuencia, el número de intentos y el tamaño del lote. La configuración persiste en `datos/descargas.sqlite3`.
 
 | Expresión | Ejecución en la zona configurada |
 | --- | --- |
@@ -265,7 +293,7 @@ Si prefieres que el stack descargue la [imagen pública de GHCR](https://github.
 ```yaml
 services:
   compas:
-    image: ghcr.io/jgcmurcia/sptmusic:1.5.0
+    image: ghcr.io/jgcmurcia/sptmusic:1.6.0
     pull_policy: always
 ```
 
@@ -326,7 +354,7 @@ Para abrir el menú original en un contenedor temporal, usa `bash consola.sh loc
 
 La consola mantiene las integraciones con spotDL y SpotiFLAC en entornos independientes del panel. Para preparar cada entorno y consultar la ayuda usa `bash consola.sh spotdl --help` o `bash consola.sh spotiflac --help`. La opción `ambos` necesita dependencias compatibles. El primer uso construye una imagen adicional con FFmpeg. Para SpotiFLAC se espera tu propia copia de confianza con `launcher.py` y `requirements.txt` en `$HOME/scripts/spotiflac/SpotiFLAC-Command-Line-Interface`. Puedes cambiar esa ruta con `SPOTIFLAC_REPO`. La copia se monta en solo lectura y solo se usa el fichero de dependencias para la construcción. Si el proyecto necesita ficheros adicionales durante la instalación o escribir dentro de su código, habrá que adaptar esa imagen. La comprobación remota de Git puede no funcionar en un repositorio montado en solo lectura.
 
-Utiliza estos motores exclusivamente para material autorizado. No se incluyen credenciales, archivos de música ni el repositorio externo. No se importan automáticamente estados antiguos de sincronización, que pueden contener rutas absolutas del servidor anterior. Los motores externos mantienen su lógica de escritura y no pasan por el historial del editor web. Haz una copia independiente antes de usarlos. Si cambias de versión del motor, usa `RECONSTRUIR=1` al invocar la consola.
+Utiliza estos motores exclusivamente para material autorizado. No se incluyen credenciales, archivos de música ni el repositorio externo. Usa el montaje de solo lectura descrito en Descargas para consultar estados anteriores sin incorporarlos a la sincronización de consola. Los motores externos mantienen su lógica de escritura y no pasan por el historial del editor web. Haz una copia independiente antes de usarlos. Si cambias de versión del motor, usa `RECONSTRUIR=1` al invocar la consola.
 
 ## Límites y comprobaciones
 
