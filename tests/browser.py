@@ -362,7 +362,11 @@ with sync_playwright() as pw:
         p.screenshot(path=dest/'enlace-revision.png',animations='disabled')
         act('directApply')
         expect(p.locator('dialog')).to_be_hidden()
-        p.wait_for_function("S.tracks.some(t=>t.path==='Grabaciones/Pista 05 - Radio Edit - Sesión 04.mp3')")
+        path='Grabaciones/Pista 05 - Radio Edit - Sesión 04.mp3'
+        event=p.get_by_text(path,exact=True).first
+        event.wait_for(timeout=20000)
+        expect(event.locator('..')).to_contain_text('Recuperada desde local')
+        assert p.evaluate('path => S.tracks.some(t=>t.path===path)',path)
     else:
         expect(p.locator('dialog')).to_contain_text('solo lectura')
         expect(p.locator('[data-act=directApply]')).to_have_count(0)
