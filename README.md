@@ -37,7 +37,7 @@ En este ejemplo, las dos codificaciones de una señal de prueba obtuvieron un 97
 
 ## Instalación
 
-En Linux **amd64** puedes instalar la [imagen Docker 1.6.1](https://github.com/jgcmurcia/sptmusic/releases/tag/v1.6.1) sin compilar. Incluye spotDL, FFmpeg y Chromaprint. Se necesitan Git, Bash, curl, Docker Compose v2, un usuario normal con acceso a Docker y una carpeta de música existente. El análisis local funciona sin Internet después de instalar.
+En Linux **amd64** puedes instalar la [imagen Docker 1.6.2](https://github.com/jgcmurcia/sptmusic/releases/tag/v1.6.2) sin compilar. Incluye spotDL, FFmpeg y Chromaprint. Se necesitan Git, Bash, curl, Docker Compose v2, un usuario normal con acceso a Docker y una carpeta de música existente. El análisis local funciona sin Internet después de instalar.
 
 ```bash
 git clone https://github.com/jgcmurcia/sptmusic.git
@@ -48,9 +48,9 @@ cat datos/clave
 
 Sustituye el valor de `MUSIC_DIR` por la ruta del servidor. Las instalaciones nuevas permiten **lectura y escritura** en esa carpeta. Para empezar en solo lectura añade `--lectura`.
 
-El instalador comprueba la carpeta, genera una clave aleatoria y un archivo `.env`, carga `sptmusic:1.6.1` e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
+El instalador comprueba la carpeta, genera una clave aleatoria y un archivo `.env`, carga `sptmusic:1.6.2` e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
 
-- **Imagen precompilada.** La opción `--imagen` intenta descargar `ghcr.io/jgcmurcia/sptmusic:1.6.1`. Si el registro requiere autenticación o falla, descarga la misma imagen desde GitHub Releases, verifica su suma SHA-256 y la importa con Docker. Deja espacio temporal para el archivo comprimido.
+- **Imagen precompilada.** La opción `--imagen` intenta descargar `ghcr.io/jgcmurcia/sptmusic:1.6.2`. Si el registro requiere autenticación o falla, descarga la misma imagen desde GitHub Releases, verifica su suma SHA-256 y la importa con Docker. Deja espacio temporal para el archivo comprimido.
 - **Compilación local.** Para compilar en el host omite `--imagen`. Se incluyen FFmpeg y Chromaprint. Añade `CON_SPOTDL=true` delante de `bash instalar.sh` para incorporar también spotDL. Durante la construcción se ejecutan las pruebas.
 - **Actualización.** Si ya tienes una instalación, conserva una copia de `.env` y `datos/`, entra en la carpeta del proyecto y ejecuta `git pull --ff-only` seguido de `bash instalar.sh --imagen`. Los ajustes de acceso se mantienen y tendrás que volver a iniciar sesión.
 
@@ -224,6 +224,17 @@ Los nombres de archivo y los datos de artista pueden variar. El recuento requier
 
 **Descargas → Registros de spotDL** muestra los contadores de los últimos 12 registros de la consola y se actualiza cada seis segundos mientras está abierto. Es un resumen de mensajes. Los errores repetidos pueden corresponder a una misma pista. **Actividad** guarda los resultados de la cola y muestra los 100 eventos más recientes.
 
+### Comprobar coincidencias locales
+
+Al actualizar a la 1.6.2, pulsa **Biblioteca → Analizar biblioteca**. El análisis utiliza los inventarios guardados y permite revisar el resultado sin volver a consultar las listas.
+
+1. Abre **Descargas → Coincidencias**. Verás las referencias que el gestor pudo localizar por el título completo, el artista principal y los colaboradores, el orden del nombre o las etiquetas. Las coincidencias directas de siempre cuentan en **Carpetas**. Desde la fila de una carpeta, **Coincidencias** acota la vista a esa carpeta.
+2. Por ejemplo, la referencia `Vuelta - Radio Edit - Norte` puede corresponder al archivo `Norte, Sur - Vuelta - Radio Edit.flac`. Otra edición como `Norte, Sur - Vuelta - Directo.flac` queda aparte. Si el mismo título tiene varios grupos de colaboradores y faltan datos para distinguirlos, se indica **por revisar** y el cron omite esa entrada.
+3. En **Descubrir → Leer etiquetas** puedes completar el índice de artistas y títulos. El gestor reutiliza las etiquetas guardadas de los archivos que siguen sin cambios. No lanza FFprobe en cada consulta de la cola.
+4. Si una M3U apunta a un nombre antiguo, comprueba **Rutas rotas**. El inventario se limita a detectar que ya hay una copia en la carpeta. La reparación de la lista requiere una revisión independiente.
+
+En **Pendientes**, el filtro **Con último error** reúne las pistas cuyo último intento falló. Los fallos más recientes se muestran primero, incluso si la autorización puntual ya caducó. Cuando una pista se localiza en disco, el historial del intento anterior sigue en **Actividad**. El orden de la vista no modifica la prioridad de los reintentos programados.
+
 ### Si una consulta se demora
 
 - **Analizar biblioteca** vuelve a comparar el disco con las referencias locales. Puedes hacerlo sin consultar Spotify de nuevo.
@@ -300,7 +311,7 @@ Si prefieres que el stack descargue la [imagen pública de GHCR](https://github.
 ```yaml
 services:
   compas:
-    image: ghcr.io/jgcmurcia/sptmusic:1.6.1
+    image: ghcr.io/jgcmurcia/sptmusic:1.6.2
     pull_policy: always
 ```
 
