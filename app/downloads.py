@@ -15,7 +15,7 @@ from changes import lock
 from library import Index, digest, fold, read_regular, require, safe_path, stamp, valid_rel
 from schedule import Schedule
 from library import audio_key, recording_key
-from sources import records, save_metadata, process
+from sources import records, save_metadata, process, metadata_timeout
 
 TRACK = re.compile('[a-zA-Z0-9]{22}')
 FMT = {'mp3','m4a','opus','ogg','flac','wav'}
@@ -267,24 +267,22 @@ class Downloads:
                              attempts=attempts, at=last.get('at',0), reason=reason or last.get('message','')))
         rows.sort(key=lambda x:(x['at'],fold(x['key'])))
         return dict(rows=rows, manifests=manifests, warnings=warnings, logs=last_logs(self.data),webConsent=web_consent(),
-                    events=events, config=self.config, zone=self.tz, engine=engine,
+                    events=events, metadataTimeout=metadata_timeout(), config=self.config, zone=self.tz, engine=engine,
                     counts=dict(Counter(r['status'] for r in rows)),
                     next=self.schedule.next_time(stamp()//60) if self.config['enabled'] and self.writable else 0)
 
-    def refresh(self,idx,folder,url):
-        with lock(self.data):
-            require(not self.cancel.is_set(),'Cancelado.')
-            self.current=folder
-            try:
-                count=save_metadata(idx,folder,url,self.cancel)
-                self.record(folder,'inventory','manual',f'Inventario actualizado · {count} pistas')
-                return count
-            except (ValueError,OSError) as exc:
-                message=str(exc) if isinstance(exc,ValueError) else 'Comprueba la lectura y la escritura de los datos.'
-                self.record(folder,'notice','manual',message)
-                raise ValueError(message) from exc
-            finally:
-                self.current=None
+    def refresh(self,idx,folder,url,cancel=None):
+        token=self.cancel if cancel is None else cancel
+        try:
+            require(not token.is_set(),'Cancelado.')
+            count=save_metadata(idx,folder,url,token)
+            self.record(folder,'inventory','manual',f'Inventario actualizado · {count} pistas')
+            return count
+        except (ValueError,OSError) as exc:
+            message=str(exc) if isinstance(exc,ValueError) else 'Comprueba la lectura y la escritura de los datos.'
+            result='cancel' if token.is_set() else 'notice'
+            self.record(folder,result,'manual',message+' Se mantiene la referencia local si existe.')
+            raise ValueError(message) from exc
 
     def record(self, key, result, origin, message):
         with self.connect() as db:

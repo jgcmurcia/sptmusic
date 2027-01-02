@@ -207,17 +207,19 @@ function sourceRows(dl){
         ${ready?btn('folderDownload','Descargar ('+n(ready)+')','download',f,'primary small'):''}
         ${m.files?btn('inventory','M3U','lists',f,'outline small'):''}
         ${m.files>1?btn('folderCopies','Comparar','copy',f,'outline small'):''}
-        </div></div>`;
+        </div>${sourceResult(dl,f)}</div>`;
     }):empty('Sin carpetas','Añade una referencia en Catálogo Spotify o analiza tu biblioteca local.','folder',btn('go','Catálogo Spotify','next','catalog')));
 }
 let jobRequest=null;
 function inventoryDialog(folder){
+  if(activeInventory){toast('Consulta en curso · '+activeInventory.folder);return}
   const m=getDl().manifests.find(m=>m.folder===folder);
   if(!m?.url)return;
   jobRequest={folder,url:m.url,confirm:true};
   modal('Actualizar inventario',`<div class="stack"><b class="wrap">${esc(folder)} · ${esc(sourceKinds[m.kind])}</b>
     <p>Solo se consultarán metadatos. spotDL recibirá este enlace y buscará las pistas en Spotify.</p>
     <p class="wrap">${esc(m.url)}</p>${m.kind==='artist'?notice('Un artista puede tener muchos lanzamientos. La consulta puede tardar varios minutos o devolver resultados parciales.','alert'):''}
+    <p>La consulta se ejecuta en segundo plano. Puedes detenerla en cualquier momento. Límite de espera · ${elapsedTime(getDl().metadataTimeout||300)}.</p>
     <p>La referencia anterior se conserva si falla la consulta. Tu música y tus M3U seguirán intactas.</p></div>`,
     closeBtn()+btn('submitInventory','Consultar','scan','','primary'));
 }
@@ -455,9 +457,29 @@ async function api(name,body){
   const x=await r.json();if(!r.ok)throw Error(x.error||'No se pudo completar la operación.');return x;
 }
 function showLogin(){
-  Discover.reset(true);S=null;dialog.close();$('#app').hidden=true;$('#login').hidden=false;$('#password').focus();
+  inventoryProgress(null);Discover.reset(true);S=null;dialog.close();$('#app').hidden=true;$('#login').hidden=false;$('#password').focus();
+}
+let activeInventory=null;
+function elapsedTime(s){
+  const digits=v=>String(v).padStart(2,'0');
+  return digits(Math.floor(s/60))+':'+digits(s%60);
+}
+function inventoryProgress(inv){
+  activeInventory=inv||null;
+  const panel=$('#inventoryProgress');
+  panel.hidden=!inv;
+  if(!inv){panel.innerHTML='';return}
+  panel.innerHTML=`${icon('scan','spin')}<div class="grow"><b>${inv.stopping?'Deteniendo consulta':'Consultando inventario'} · ${esc(inv.folder)}</b>
+    <small>Tiempo ${elapsedTime(inv.elapsed)} de ${elapsedTime(inv.limit)} · Puedes seguir usando la biblioteca</small></div>
+    ${inv.stopping?'':btn('stopInventory','Detener','','','small outline')}`;
+}
+function sourceResult(dl,folder){
+  const last=dl.events.find(e=>e.path===folder&&['notice','inventory','cancel'].includes(e.result));
+  if(!last||last.result==='inventory')return '';
+  return `<div class="last-query">${icon('time')}<span>${fmt(last.at)} · ${esc(last.message)}</span></div>`;
 }
 function progress(st){
+  inventoryProgress(st.inventory);
   let p=st.progress;$('#progress').hidden=!st.busy;
   if(st.busy)$('#progress').innerHTML=icon('scan','spin')+esc(p.label||'Analizando…')+(p.total?` · ${n(p.count)} / ${n(p.total)}`:'')+(st.acoustic?btn('audioStop','Detener','','','small outline push'):st.current?`<span class="truncate">${esc(st.current)}</span>${btn('cancelJob','Detener','','','small outline push')}`:'');
 }
@@ -543,6 +565,7 @@ async function action(a,v,target){
       modal('Confirmar recuperación',`<div class="stack"><b class="wrap">${esc(note)}</b><p>Se comprobará la biblioteca otra vez. Solo se crearán archivos ausentes desde tu carpeta de entrada o las pistas de spotDL que hayas autorizado en el servidor.</p></div>`,closeBtn()+btn('confirmRetry','Iniciar ahora','download',v,'primary'));break;
     }
     case 'confirmRetry':await api('retry',v?{id:v}:{});dialog.close();await refresh();break;
+    case 'stopInventory':await api('stopInventory',{});inventoryProgress((await api('status')).inventory);break;
     case 'cancelJob':await api('cancel',{});toast('Se está deteniendo el lote.');break;
     case 'menu':document.body.classList.toggle('menu');break;
     case 'go':go(v);break;
@@ -650,7 +673,19 @@ setInterval(async()=>{
   }catch(err){if(!$('#login').hidden)return;toast(err.message)}
 },6000);
 refresh().catch(e=>{if($('#login').hidden)toast(e.message)});
+let statusTick=0;
 setInterval(async()=>{
   if(loading||!S||dialog.open||document.hidden)return;
-  try{const st=await api('status');if(st.busy||st.version!==S.version)await refresh()}catch(e){if($('#login').hidden)toast(e.message)}
-},6000);
+  if(!activeInventory&&++statusTick%3!==0)return;
+  try{
+    const st=await api('status');
+    if(!S)return;
+    const finished=activeInventory&&!st.inventory?activeInventory.folder:'';
+    inventoryProgress(st.inventory);
+    if(st.busy||st.version!==S.version||finished)await refresh();
+    if(finished&&S){
+      const event=getDl().events.find(e=>e.path===finished);
+      if(event)toast(finished+' · '+event.message);
+    }
+  }catch(e){if($('#login').hidden)toast(e.message)}
+},2000);

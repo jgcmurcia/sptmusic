@@ -8,8 +8,9 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import time
 
-from changes import atomic
+from changes import atomic, lock
 from library import (Document, MAX_SIZE, digest, fold, parse_catalog, read_regular, require,
                      safe_path, stamp, valid_rel)
 
@@ -138,22 +139,53 @@ def records(idx,warnings):
                    emptyList=bool(doc and not doc['entries'] and not counts[folder]),time=at),songs,origin
 
 
+def metadata_timeout():
+    try:
+        n=int(os.getenv('SPOTDL_METADATA_TIMEOUT','300'))
+    except ValueError:
+        return 300
+    return n if 30<=n<=1800 else 300
+
+
+def metadata_command(program,url,out):
+    if program=='/opt/motor/bin/spotdl' and '/playlist/' in url:
+        return ['/opt/motor/bin/python',str(Path(__file__).with_name('playlist_metadata.py')),url,str(out)]
+    return [program,'save',url,'--save-file',str(out),'--threads','2','--max-retries','2','--lyrics']
+
+
+def diagnostic(info):
+    # Devolver categorías fijas. Los registros pueden incluir nombres, enlaces o credenciales.
+    info=info.lower()
+    if b'incomplete_inventory' in info:
+        return 'El proveedor devolvió un inventario incompleto. Vuelve a consultarlo más tarde.'
+    if re.search(rb'\b429\b|rate limit|too many requests',info):
+        return 'Límite de solicitudes (429). Espera antes de volver a consultar.'
+    if re.search(rb'\b(401|403)\b|unauthorized|forbidden|private playlist',info):
+        return 'Acceso denegado. Revisa la disponibilidad del enlace.'
+    if re.search(rb'\b404\b|not found|no results',info):
+        return 'El proveedor no encontró resultados.'
+    if re.search(rb'timeout|timed out|connectionerror|connection refused|name resolution|clientconnectorerror|gaierror',info):
+        return 'Revisa la conexión y el DNS del contenedor.'
+    return ''
+
+
 def process(args,stage,cancel,timeout):
-    # Salida privada acotada al directorio temporal. Nunca se muestran trazas ni parámetros del proveedor.
     require(not cancel.is_set(),'Cancelado.')
     with tempfile.TemporaryFile(dir=stage) as logs:
         with subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=logs,stderr=logs,
                               cwd=stage,start_new_session=True) as proc:
+            deadline=time.monotonic()+timeout
+            rc=None
             try:
-                for _ in range(timeout):
-                    require(not cancel.is_set(),'Cancelado.')
+                while not cancel.is_set():
+                    left=deadline-time.monotonic()
+                    if left<=0:
+                        break
                     try:
-                        rc=proc.wait(timeout=1)
+                        rc=proc.wait(timeout=min(1,left))
                         break
                     except subprocess.TimeoutExpired:
                         pass
-                else:
-                    raise ValueError('spotDL superó el tiempo de espera.')
             finally:
                 if proc.poll() is None:
                     try:
@@ -163,18 +195,12 @@ def process(args,stage,cancel,timeout):
                     proc.wait()
         require(not cancel.is_set(),'Cancelado.')
         logs.seek(max(0,logs.tell()-32768))
-        info=logs.read().lower()
-        reason=''
-        for keys,message in [
-            ((b'429',b'rate limit',b'too many requests'),'Se alcanzó el límite del proveedor. Inténtalo más tarde.'),
-            ((b'unauthorized',b'forbidden',b'private playlist',b'401 client',b'403 client'),'Acceso denegado. Revisa la disponibilidad del enlace.'),
-            ((b'not found',b'no results',b'404 client'),'El proveedor no encontró resultados.'),
-            ((b'timeout',b'connectionerror',b'name resolution'),'Revisa la conexión del contenedor.')]:
-            if any(k in info for k in keys):
-                reason=message
-                break
+        reason=diagnostic(logs.read())
+        if rc is None:
+            raise ValueError(f'spotDL superó el tiempo de espera ({timeout} s). '+(reason or 'No indicó la causa.'))
         require(rc==0,reason or f'spotDL terminó con código {rc}.')
         return reason
+
 
 
 def save_metadata(idx,folder,url,cancel):
@@ -186,7 +212,7 @@ def save_metadata(idx,folder,url,cancel):
     with tempfile.TemporaryDirectory(dir=idx.data,prefix='.consulta-') as name:
         stage=Path(name)
         out=stage/'inventario.spotdl'
-        reason=process([program,'save',url,'--save-file',str(out),'--threads','1'],stage,cancel,180)
+        reason=process(metadata_command(program,url,out),stage,cancel,metadata_timeout())
         require(out.is_file() and not out.is_symlink(),reason or 'spotDL no generó el inventario.')
         try:
             songs,_=parse_manifest(read_regular(out))
@@ -199,9 +225,10 @@ def save_metadata(idx,folder,url,cancel):
         songs=[{k:s[k] for k in fields if k in s} if isinstance(s,dict) else {} for s in songs]
         new=json.dumps(dict(at=stamp(),url=url,songs=songs),ensure_ascii=False).encode()
         require(len(new)<=MAX_SIZE,'El inventario supera 8 MiB.')
-        require(not cancel.is_set(),'Cancelado.')
-        require(source_link(idx,folder)==url,'El origen ha cambiado. Repite la consulta.')
-        path=cache(idx.data,folder)
-        path.parent.mkdir(mode=0o700,exist_ok=True)
-        atomic(path,new,digest(read_regular(path)) if path.exists() else None)
-        return len(songs)
+        with lock(idx.data):
+            require(not cancel.is_set(),'Cancelado.')
+            require(source_link(idx,folder)==url,'El origen ha cambiado. Repite la consulta.')
+            path=cache(idx.data,folder)
+            path.parent.mkdir(mode=0o700,exist_ok=True)
+            atomic(path,new,digest(read_regular(path)) if path.exists() else None)
+            return len(songs)

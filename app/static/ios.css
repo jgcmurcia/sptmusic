@@ -395,3 +395,10 @@ button.artist-peer{width:100%;text-align:left;background:transparent;padding:12p
   .source-actions{gap:7px}
   .source-actions button{min-height:40px}
 }
+
+#inventoryProgress:not([hidden]){position:sticky;top:10px;z-index:4;display:flex;align-items:center;gap:12px;padding:13px 15px;margin-bottom:16px;border:1px solid var(--hair);border-radius:16px;box-shadow:0 6px 25px #0001;background:var(--paper);font-size:14px;overflow-wrap:anywhere}
+#inventoryProgress>.i{color:var(--accent);flex:none}
+#inventoryProgress small{display:block;color:var(--muted);margin-top:4px;font-variant-numeric:tabular-nums}
+.last-query{display:flex;align-items:center;gap:8px;grid-column:1/-1;color:var(--muted);background:var(--bg2);font-size:13px;line-height:1.45;border-radius:12px;padding:11px 14px}
+.last-query .i{flex:none;color:var(--accent)}
+@media(max-width:815px){#inventoryProgress:not([hidden]){top:58px;font-size:13px;gap:8px}}

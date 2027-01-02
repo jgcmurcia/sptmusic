@@ -1,12 +1,13 @@
 services:
   compas:
-    image: sptmusic:1.6.0
+    image: sptmusic:1.6.1
     pull_policy: never
     restart: unless-stopped
     init: true
     user: "${APP_UID:?Falta APP_UID}:${APP_GID:?Falta APP_GID}"
     environment:
       LOCAL_TZ: "${LOCAL_TZ:-Europe/Madrid}"
+      SPOTDL_METADATA_TIMEOUT: "${SPOTDL_METADATA_TIMEOUT:-300}"
       SPOTDL_FORMAT: "${SPOTDL_FORMAT:-mp3}"
       WEB_OWN_TRACKS: "${WEB_OWN_TRACKS:-false}"
       HOST_MUSIC: "${MUSIC_DIR:?Falta MUSIC_DIR}"

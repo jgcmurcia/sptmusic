@@ -23,10 +23,10 @@ RUN python -m unittest discover -s /tmp/tests -v && touch /tmp/verificado
 
 FROM base AS gestor
 LABEL org.opencontainers.image.source="https://github.com/jgcmurcia/sptmusic" \
-      org.opencontainers.image.title="SPT Music" org.opencontainers.image.version="1.6.0"
+      org.opencontainers.image.title="SPT Music" org.opencontainers.image.version="1.6.1"
 ARG INCLUDE_SPOTDL=false
 RUN if [ "$INCLUDE_SPOTDL" = true ]; then \
-      python -m venv /opt/motor && /opt/motor/bin/pip install --no-cache-dir 'spotdl>=4,<5' \
+      python -m venv /opt/motor && /opt/motor/bin/pip install --no-cache-dir 'spotdl==4.6.0' \
       && /opt/motor/bin/spotdl --version; fi
 ENV PATH="/usr/local/bin:/opt/motor/bin:${PATH}"
 COPY --from=comprobaciones /tmp/verificado /app/.verificado

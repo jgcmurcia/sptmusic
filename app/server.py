@@ -22,6 +22,7 @@ from acoustic import Acoustic
 from integrations import Integrations, changed, NAMES
 from access import configured_write, mount_allows_write, probe
 from downloads import Downloads, last_logs
+from sources import metadata_timeout, canonical
 from library import CAT, DEFAULT_MUSIC, Index, MAX_SIZE, read_regular, require, stamp
 
 ASSETS = Path(__file__).parent / 'static'
@@ -50,39 +51,63 @@ class Service:
         self.listening = False
         self.integrations = Integrations(self.data)
         self.cron_task = None
+        self.inventory_task = None
+        self.inventory_cancel = Event()
+        self.inventory_started = 0
+        self.inventory_folder = None
         self.progress = {}
         self.error = ''
         self.version = 0
 
+    def start_inventory(self,folder,url):
+        require(self.idx and not self.status()['busy'],'Espera a que termine el análisis local.')
+        require(not self.inventory_folder,'Ya hay una consulta en curso. Puedes detenerla en el panel.')
+        require(folder and len(folder)<=255 and '/' not in folder and url and canonical(url)==url,
+                'Revisa la carpeta y el enlace del inventario.')
+        self.inventory_started=time.monotonic()
+        self.inventory_folder=folder
+        self.inventory_cancel.clear()
+        self.inventory_task=asyncio.create_task(self.run_inventory(self.idx,folder,url))
+
+    async def run_inventory(self,idx,folder,url):
+        try:
+            await asyncio.to_thread(self.downloads.refresh,idx,folder,url,self.inventory_cancel)
+        except ValueError:
+            # La consulta deja el motivo en Actividad, separado de los errores de la biblioteca.
+            pass
+        except Exception:
+            logging.exception('No se pudo completar la consulta de metadatos')
+            self.error='Consulta interrumpida. Revisa los datos del contenedor.'
+        finally:
+            self.inventory_folder=None
+            self.version+=1
+
     def status(self):
-        return dict(busy=bool(self.task and not self.task.done()), progress=self.progress,
+        inv=None
+        if self.inventory_folder:
+            inv=dict(folder=self.inventory_folder,elapsed=int(time.monotonic()-self.inventory_started),
+                     limit=metadata_timeout(),stopping=self.inventory_cancel.is_set())
+        return dict(inventory=inv,busy=bool(self.task and not self.task.done()), progress=self.progress,
                     version=self.version, error=self.error, current=self.downloads.current, acoustic=self.listening)
 
     def report(self, label, count=0, total=0):
         self.progress = dict(label=label, count=count, total=total)
 
-    def start(self, deep=False, change=None, job=None, acoustic=False, cleanup=None, tags=False, inventory=None):
+    def start(self, deep=False, change=None, job=None, acoustic=False, cleanup=None, tags=False):
         require(not self.status()['busy'], 'Ya hay una operación en curso.')
         self.error = ''
         self.report('Preparando análisis')
         if job:
+            require(not self.inventory_folder,'Espera a que termine la consulta de spotDL o detenla.')
             require(self.idx and self.writable, 'Activa la escritura para recuperar archivos.')
-            self.downloads.cancel.clear()
-        if inventory is not None:
-            require(self.idx,'Espera al análisis inicial.')
             self.downloads.cancel.clear()
         self.stop_audio.clear()
         self.listening = acoustic or tags
-        self.task = asyncio.create_task(self.run(deep, change, job, acoustic, cleanup, tags, inventory))
+        self.task = asyncio.create_task(self.run(deep, change, job, acoustic, cleanup, tags))
 
-    async def run(self, deep, change, job=None, acoustic=False, cleanup=None, tags=False, inventory=None):
+    async def run(self, deep, change, job=None, acoustic=False, cleanup=None, tags=False):
         stats = None
         try:
-            if inventory is not None:
-                self.report('Consultando el inventario de Spotify')
-                await asyncio.to_thread(self.downloads.refresh,self.idx,*inventory)
-                self.version+=1
-                return
             if tags:
                 await asyncio.to_thread(self.discovery.scan,self.idx,self.report,self.stop_audio)
                 self.version += 1
@@ -119,7 +144,7 @@ class Service:
             self.version += 1
         except Exception as e:
             self.error = str(e) or 'Error en la operación.'
-            if cleanup is not None or inventory is not None:
+            if cleanup is not None:
                 self.version += 1
             if job:
                 await self.integrations.request('gotify',message='No se ha podido completar el lote. Revisa SPT Music.',priority=6)
@@ -151,7 +176,7 @@ class Service:
         while True:
             await asyncio.sleep(10)
             try:
-                if self.idx and not self.status()['busy'] and self.downloads.claim(stamp()):
+                if self.idx and not self.status()['busy'] and not self.inventory_folder and self.downloads.claim(stamp()):
                     self.start(job=('cron', None))
             except Exception:
                 logging.exception('No se pudo iniciar el lote cron')
@@ -177,6 +202,7 @@ class Service:
 
     async def stop(self, _):
         self.downloads.cancel.set()
+        self.inventory_cancel.set()
         self.stop_audio.set()
         if self.follow_task:
             self.follow_task.cancel()
@@ -186,6 +212,8 @@ class Service:
             await asyncio.gather(self.cron_task,return_exceptions=True)
         if self.timer:
             self.timer.cancel()
+        if self.inventory_task:
+            await self.inventory_task
         if self.task:
             await self.task
 
@@ -339,8 +367,12 @@ async def api(request):
     elif action=='inventory':
         require(body.get('confirm') is True and isinstance(body.get('folder'),str) and
                 isinstance(body.get('url'),str),'Confirma la consulta del inventario.')
-        s.start(inventory=(body['folder'],body['url']))
+        s.start_inventory(body['folder'],body['url'])
         return respond({'ok':True},202)
+    elif action=='stopInventory':
+        require(s.inventory_folder,'Ya ha terminado la consulta.')
+        s.inventory_cancel.set()
+        return respond({'ok':True})
     elif action=='download':
         require(body.get('confirm') is True and (body.get('own') is True or 'ids' in body),
                 'Selecciona y confirma las pistas.')

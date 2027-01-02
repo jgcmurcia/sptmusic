@@ -27,6 +27,7 @@ jobs:
           docker compose exec -T compas python -c "import os; from access import probe; from pathlib import Path; assert os.geteuid()!=0 and probe(Path('/music'),'.', True)['ok']"
           docker compose exec -T compas spotify-manager --list
           docker compose exec -T compas spotdl --version
+          docker run --rm -i --network none -e HOME=/tmp sptmusic:1.6.1 /opt/motor/bin/python - < tests/check_metadata.py
           docker compose exec -T compas ffmpeg -version | head -n 1
       - name: Instalar Chromium para las pruebas
         run: |
@@ -65,8 +66,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version="$(docker image inspect sptmusic:1.6.0 --format '{{ index .Config.Labels "org.opencontainers.image.version" }}')"
-          [[ "$version" = "1.6.0" ]]
+          version="$(docker image inspect sptmusic:1.6.1 --format '{{ index .Config.Labels "org.opencontainers.image.version" }}')"
+          [[ "$version" = "1.6.1" ]]
           if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "La versión ya se distribuyó."
             exit 0
@@ -116,4 +117,4 @@ jobs:
           file="sptmusic-$VERSION-linux-amd64.tar.gz"
           gh release create "v$VERSION" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "SPT Music $VERSION" \
-            --notes 'Imagen Docker para Linux amd64. La vista Carpetas combina estados de spotDL, url.txt, catálogo e inventarios locales. Permite consultar metadatos y recuperar archivos propios por pista o carpeta. Detecta títulos con el artista delante o detrás y reúne las copias para su revisión. La lectura del estado anterior es opcional mediante LEGACY_SYNC. Las credenciales y los permisos permanecen en el servidor.'
+            --notes 'SPT Music para Linux amd64. La consulta de playlists reutiliza los metadatos de cada página. El panel permite seguir analizando la biblioteca, ver el tiempo y detener la consulta. Si el proveedor no responde, se conserva la referencia anterior y se informa del motivo disponible. SPOTDL_METADATA_TIMEOUT ajusta el límite, con 300 segundos por defecto.'

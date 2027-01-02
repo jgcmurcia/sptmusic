@@ -310,6 +310,16 @@ with sync_playwright() as pw:
         p.fill('#query','')
         p.screenshot(path=dest/'inventarios16-movil.png',animations='disabled')
         p.fill('#query','Archivo')
+        # Respuesta de estado simulada, sin salir a Spotify.
+        test_version=p.evaluate('S.version')
+        p.route('**/api/status', lambda route: route.fulfill(json={'busy':False,'version':test_version,
+            'inventory':{'folder':'Archivo','elapsed':71,'limit':300,'stopping':False}}))
+        p.evaluate("refresh()")
+        expect(p.locator('#inventoryProgress')).to_contain_text('01:11')
+        expect(p.locator('[data-act=stopInventory]')).to_be_visible()
+        assert p.evaluate('document.documentElement.scrollWidth')<=390
+        p.unroute('**/api/status')
+        p.evaluate("inventoryProgress(null)")
         act('folderCopies','Archivo')
         expect(p.locator('.review-card')).to_have_count(1)
         expect(p.locator('.version-tile')).to_have_count(3)

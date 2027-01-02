@@ -278,7 +278,7 @@ class LegacyAPI(unittest.IsolatedAsyncioTestCase):
                     return proc
                 with patch('shutil.which',return_value='/test/spotdl'),patch('sources.subprocess.Popen',side_effect=mock):
                     self.assertEqual(await post('inventory',dict(folder='Mix',url=URL,confirm=True)),202)
-                    await svc.task
+                    await svc.inventory_task
                     self.assertFalse(svc.error)
                     row,=(await (await client.get('/api/state')).json())['downloads']['rows']
                     self.assertTrue(row['canConfirm'])
