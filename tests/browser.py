@@ -87,6 +87,17 @@ with sync_playwright() as pw:
     p.wait_for_selector('[data-act=export]')
     act('close',container='.title')
     go('downloads')
+    act('tab','sync')
+    act('folderMatches','Para correr')
+    expect(p.locator('.local-match').first).to_contain_text('Sesión 04, Sur - Pista 05 - Radio Edit.wav')
+    p.set_viewport_size({'width':390,'height':844})
+    assert p.evaluate('document.documentElement.scrollWidth')<=390
+    p.select_option('#filter','Etiquetas')
+    expect(p.locator('.local-match')).to_have_count(0)
+    p.select_option('#filter','Nombre')
+    expect(p.locator('.local-match')).to_have_count(1)
+    p.set_viewport_size({'width':1440,'height':1000})
+    act('tab','')
     act('schedule',container='#head')
     p.wait_for_selector('#cron')
     if write:

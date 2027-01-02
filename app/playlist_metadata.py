@@ -28,6 +28,10 @@ def minimal(item):
     if not all(isinstance(s,str) and s.strip() for s in (artist,title)):
         return {}
     row=dict(name=title,artist=artist)
+    if len(artists)>1:
+        names=[a.get('name') for a in artists if isinstance(a,dict)]
+        if len(names)==len(artists) and all(isinstance(n,str) and n.strip() for n in names):
+            row['artists']=names
     ident=track.get('id')
     if isinstance(ident,str) and re.fullmatch('[a-zA-Z0-9]{22}',ident):
         row['song_id']=ident

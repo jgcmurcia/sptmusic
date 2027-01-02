@@ -152,17 +152,30 @@ function downloadScreen(){
     <article class="panel dlstat"><span>Para reintentar</span><strong>${n(queued)}</strong><small>${n(dl.counts.blocked||0)} por revisar · ${n(dl.counts.stopped||0)} agotadas</small></article>
     <button class="panel dlstat" ${act('schedule')}><span>${icon('time')} Próxima revisión</span><b>${esc(when(dl.next,dl.zone))}</b><small>${esc(dl.zone)} · ${esc(cfg.cron||'')}</small></button>
     </div>`;
-  const top=tabs([['','Pendientes · '+n(dl.rows.length)],['sync','Carpetas · '+n(dl.manifests.length)],['recent','Actividad'],['logs','Registros de spotDL']]);
+  const matches=dl.manifests.flatMap(m=>m.matches||[]);
+  const top=tabs([['','Pendientes · '+n(dl.rows.length)],['sync','Carpetas · '+n(dl.manifests.length)],['matched','Coincidencias · '+n(matches.length)],['recent','Actividad'],['logs','Registros de spotDL']]);
   let body='',note='';
   if(!tab){
     const labels={ready:'Preparada',failed:'Error',blocked:'Revisar',stopped:'Pausada'};
     const colors={ready:'green',failed:'red',blocked:'gray',stopped:'yellow'};
-    const rows=dl.rows.filter(r=>has(r.key+' '+r.origins.join(' '))&&(!filter||r.status===filter));
+    const rows=dl.rows.filter(r=>has(r.key+' '+r.origins.join(' ')+' '+(r.lastError||''))&&
+      (!filter||r.status===filter||filter==='attempted'&&r.lastError)).sort((a,b)=>(b.at||0)-(a.at||0));
     note=`<div class="row phone dl-info">${chip(dl.engine?'spotDL instalado':'Motor opcional sin instalar',dl.engine?'green':'gray')}${btn('guide','Cómo funciona','','','link')+btn('showSources','Ver carpetas','folder','','outline small')}</div>`;
-    body=search({'':'Todos los estados',...labels},false,'Buscar canción o lista…')+(rows.length?groupPages(rows,r=>`<div class="spread phone">
+    body=search({'':'Todos los estados',attempted:'Con último error',...labels},false,'Buscar canción, lista o error…')+(rows.length?groupPages(rows,r=>`<div class="spread phone">
       <div class="row grow">${cover(r.key)}<div class="grow"><b class="wrap">${esc(file(r.key))}</b><p class="wrap">${esc(dir(r.key))} · ${esc(r.source||r.origins[0])} · ${n(r.attempts)}/${cfg.attempts} intentos</p>
-        ${r.reason?`<small class="wrap">${esc(r.reason)}</small>`:''}${r.trackId?`<small class="track-ref">ID · ${esc(r.trackId)}</small>`:''}</div></div>
+        ${r.lastError?`<div class="track-error wrap"><strong>Último error · ${fmt(r.at)}</strong>${esc(r.lastError)}</div>`:''}
+        ${r.reason&&r.reason!==r.lastError?`<small class="wrap">${esc(r.canConfirm?'Sin permiso para reintentos automáticos':r.reason)}</small>`:''}${r.trackId?`<small class="track-ref">ID · ${esc(r.trackId)}</small>`:''}</div></div>
       <div class="row">${chip(labels[r.status],colors[r.status])}${r.canConfirm?btn('ownTrack','Descargar','download',r.id,'outline small'):r.status!=='blocked'?btn('retry',r.status==='ready'?'Descargar':'Reintentar','download',r.id,'outline small'):''}</div></div>`):empty(dl.rows.length?'Sin resultados':'Sin pistas pendientes',dl.rows.length?'Prueba otro filtro.':dl.manifests.some(m=>m.total==null)?'Hay carpetas sin referencia. Consulta sus inventarios para conocer las ausencias.':'Las pistas conocidas de tus listas no tienen descargas pendientes.','check'));
+  }else if(tab==='matched'){
+    const rows=matches.filter(m=>has(m.title+' '+m.path)&&(!filter||filter===m.via));
+    note=notice('Estas pistas ya cuentan como encontradas. El nombre difiere de la referencia, pero coincide el título completo y el artista principal en la misma carpeta.');
+    body=search({'':'Todos los criterios',Nombre:'Por nombre',Etiquetas:'Por etiquetas'},false,'Buscar pista o carpeta…')+
+      (rows.length?groupPages(rows,m=>`<div class="spread phone local-match">
+        <div class="row grow">${cover(m.path)}<div class="grow">
+          <small class="wrap">${esc(dir(m.path))} · Referencia</small><b class="wrap">${esc(m.title)}</b>
+          <p class="wrap">${icon('check')} ${esc(file(m.path))}${m.copies>1?' · '+n(m.copies)+' copias':''}</p>
+        </div></div>${chip(m.via,'green')}</div>`):
+      empty(matches.length?'Sin resultados':'Sin coincidencias adicionales',matches.length?'Prueba otro filtro.':'Aquí aparecerán las coincidencias por colaboradores, orden del nombre o etiquetas de audio.','check'));
   }else if(tab==='sync'){
     body=sourceRows(dl);
     const tracked=dl.manifests.filter(m=>m.total!=null).length;
@@ -197,12 +210,13 @@ function sourceRows(dl){
     (dl.manifests.length?groupPages(rows,m=>{
       const f=m.folder, known=m.total!=null, pending=folderJobs(dl,f).length, ready=readyJobs(dl,f).length;
       const origin=[m.source,m.via,m.kind?sourceKinds[m.kind]:'',m.time?fmt(m.time):''].filter(Boolean).join(' · ');
-      const detail=[n(m.files)+(m.files===1?' archivo':' archivos'),m.emptyList?'M3U vacía':'',known?n(m.missing)+' ausentes':'',m.unknown?n(m.unknown)+' sin identificar':''].filter(Boolean).join(' · ');
+      const detail=[n(m.files)+(m.files===1?' archivo':' archivos'),m.emptyList?'M3U vacía':'',known?n(m.missing)+' ausentes':'',m.review?n(m.review)+' por revisar':'',m.unknown?n(m.unknown)+' sin identificar':''].filter(Boolean).join(' · ');
       return `<div class="source-line">
         <div class="row grow">${cover(f)}<div class="grow"><b class="wrap">${esc(f)}</b><p>${esc(origin)}</p></div></div>
         <div class="source-count">${known?chip(n(m.found)+' / '+n(m.total),m.found===m.total&&m.total?'green':'yellow'):chip('Sin referencia')}<small>${esc(detail)}</small></div>
         <div class="source-actions">
         ${m.url&&dl.engine?btn('fetchInventory','Actualizar inventario','scan',f,'outline small'):''}
+        ${m.matches?.length?btn('folderMatches','Coincidencias ('+n(m.matches.length)+')','check',f,'link small'):''}
         ${pending?btn('folderQueue','Pendientes ('+n(pending)+')','next',f,'link small'):''}
         ${ready?btn('folderDownload','Descargar ('+n(ready)+')','download',f,'primary small'):''}
         ${m.files?btn('inventory','M3U','lists',f,'outline small'):''}
@@ -548,6 +562,7 @@ async function action(a,v,target){
     case 'guide':guide();break;
     case 'showSources':dialog.close();go('downloads','sync');break;
     case 'folderQueue':go('downloads');q=v+'/';renderBody();break;
+    case 'folderMatches':go('downloads','matched');q=v+'/';renderBody();break;
     case 'folderCopies':await Review.open({folder:v});break;
     case 'fetchInventory':inventoryDialog(v);break;
     case 'folderDownload':folderDialog(v);break;

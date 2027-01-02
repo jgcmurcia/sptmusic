@@ -28,6 +28,9 @@ def example(root, data):
             title = f'Pista {j+1:02}'
             artist = f'Sesión {i+1:02}'
             f = title+' - '+artist+'.wav'
+            if i==3 and j==4:
+                title+=' - Radio Edit'
+                f=artist+', Sur - '+title+'.wav'
             sample(folder/f, 100+j)
             songs.append(dict(name=title,artist=artist))
             lines.append(f)

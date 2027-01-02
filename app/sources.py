@@ -162,8 +162,14 @@ def diagnostic(info):
         return 'Límite de solicitudes (429). Espera antes de volver a consultar.'
     if re.search(rb'\b(401|403)\b|unauthorized|forbidden|private playlist',info):
         return 'Acceso denegado. Revisa la disponibilidad del enlace.'
-    if re.search(rb'\b404\b|not found|no results',info):
-        return 'El proveedor no encontró resultados.'
+    if re.search(rb'\b404\b',info):
+        return 'El servidor devolvió un error 404.'
+    if re.search(rb'no results|no matches|no matching (?:songs|tracks)|could not find a match',info):
+        return 'La búsqueda no devolvió resultados.'
+    if re.search(rb'filenotfounderror|file not found|no such file or directory',info):
+        return 'El proceso no encontró un archivo o programa necesario.'
+    if b'permission denied' in info:
+        return 'El proceso no tiene permisos de acceso a un archivo o carpeta.'
     if re.search(rb'timeout|timed out|connectionerror|connection refused|name resolution|clientconnectorerror|gaierror',info):
         return 'Revisa la conexión y el DNS del contenedor.'
     return ''

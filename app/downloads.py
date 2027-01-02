@@ -15,6 +15,7 @@ from changes import lock
 from library import Index, digest, fold, read_regular, require, safe_path, stamp, valid_rel
 from schedule import Schedule
 from library import audio_key, recording_key
+from local_matches import LocalMatches, artists_of, file_part
 from sources import records, save_metadata, process, metadata_timeout
 
 TRACK = re.compile('[a-zA-Z0-9]{22}')
@@ -32,7 +33,7 @@ def track_id(song):
     return m[1] if m else ''
 
 
-def title_artist(song):
+def song_parts(song):
     title = song.get('name') or song.get('title')
     artist = song.get('artist') or song.get('artists')
     if isinstance(artist, list):
@@ -40,8 +41,7 @@ def title_artist(song):
     if isinstance(artist, dict):
         artist = artist.get('name')
     require(all(isinstance(x, str) and x.strip() for x in (title, artist)), 'Falta título o artista.')
-    key = f'{title.strip()} - {artist.strip()}'
-    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', '-', key)
+    return file_part(title), file_part(artist)
 
 
 def last_logs(data):
@@ -96,28 +96,42 @@ def source(data, key):
 def inspect_library(idx, fmt):
     """Solo cuentan como disponibles las pistas que existen y tienen contenido."""
     pending, manifests, warnings = {}, [], []
+    local = LocalMatches(idx)
     def register(key, origin, song_id='', fix=''):
         if not valid_rel(key) or Path(key).suffix[1:].lower() not in FMT or len(Path(key).name.encode()) > 255:
             return
         rec = pending.setdefault(key, dict(key=key, origins=[], ids=set(), fix=fix))
+        if fix and not rec['fix']:
+            rec['fix'] = fix
         if origin not in rec['origins']:
             rec['origins'].append(origin)
         if song_id:
             rec['ids'].add(song_id)
 
     for row in idx.summary['missing']:
-        alternatives=idx.recordings.get(audio_key(row['target']))
+        alternatives=idx.recordings.get(audio_key(row['target'])) or local.possible(row['target'])
         register(row['target'], row['path'], fix=row['fix'] or ('Revisar copias' if alternatives else ''))
     for item,entries,origin in records(idx,warnings):
         folder=item['folder']
-        found=invalid=0
+        found=invalid=review=0
+        matches=[]
         for song in entries or []:
             try:
                 require(isinstance(song,dict),'Entrada incorrecta.')
-                title=title_artist(song)
+                name,artist=song_parts(song)
+                title=name+' - '+artist
                 key=folder+'/'+title+'.'+fmt
                 if idx.recordings.get(recording_key(folder,title)):
                     found+=1
+                elif match:=local.find(folder,name,artists_of(song,artist)):
+                    if match.get('review'):
+                        review+=1
+                        register(key,origin,track_id(song),fix='Revisar créditos')
+                    else:
+                        found+=1
+                        matches.append(dict(title=title,**match))
+                        if key in pending and not pending[key]['fix']:
+                            pending[key]['fix']='Revisar copias'
                 elif len(Path(key).name.encode())<=255 and valid_rel(key):
                     register(key,origin,track_id(song))
                 else:
@@ -126,7 +140,8 @@ def inspect_library(idx, fmt):
                 invalid+=1
         manifests.append(dict(**item,total=len(entries) if entries is not None else None,
                               found=found,unknown=invalid,
-                              missing=len(entries)-found-invalid if entries is not None else None))
+                              matches=matches,review=review,
+                              missing=len(entries)-found-invalid-review if entries is not None else None))
     return pending, manifests, warnings
 
 
@@ -173,7 +188,9 @@ def run_authorized(data, tid, dest, cancel, timeout=600, *, once=None):
                 '--threads', '1', '--overwrite','skip']
         reason = process(args,stage,cancel,timeout)
         audio = [p for p in stage.glob('*.'+fmt) if p.is_file() and not p.is_symlink()]
-        require(len(audio) == 1, reason or 'spotDL no entregó un único archivo de audio.')
+        if len(audio)!=1:
+            detail=reason if not audio and reason else 'Se esperaba uno. No se guardó audio.'
+            raise ValueError(f'Se encontraron {len(audio)} archivos {fmt.upper()} en la carpeta temporal. '+detail)
         publish(audio[0], dest, cancel)
 
 
@@ -243,7 +260,9 @@ class Downloads:
             local = source(self.data, key)
             last = tries.get(key, {})
             reason, kind = '', ''
-            if rec['fix']:
+            if rec['fix']=='Revisar créditos':
+                reason='Hay distintas colaboraciones con este título. Comprueba los intérpretes de la carpeta.'
+            elif rec['fix']:
                 reason = 'Revisa las copias de la carpeta' if rec['fix']=='Revisar copias' else 'Revisa la ruta sugerida'
             elif key in idx.audio:
                 reason = 'Existe un archivo vacío'
@@ -264,7 +283,8 @@ class Downloads:
                      else 'failed' if attempts else 'ready')
             can_confirm=bool(tid and self.writable and engine and web_consent() and reason=='Sin origen autorizado')
             rows.append(dict(**rec, id=digest(json.dumps([key,tid,kind]).encode()), trackId=tid, source=kind, status=status,canConfirm=can_confirm,
-                             attempts=attempts, at=last.get('at',0), reason=reason or last.get('message','')))
+                             attempts=attempts, at=last.get('at',0), lastError=last.get('message',''),
+                             reason=reason or last.get('message','')))
         rows.sort(key=lambda x:(x['at'],fold(x['key'])))
         return dict(rows=rows, manifests=manifests, warnings=warnings, logs=last_logs(self.data),webConsent=web_consent(),
                     events=events, metadataTimeout=metadata_timeout(), config=self.config, zone=self.tz, engine=engine,

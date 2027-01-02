@@ -86,10 +86,10 @@ printf 'Clave local guardada en %s/clave. Para verla, usa cat datos/clave\n' "$d
 docker compose version >/dev/null || fallar 'Hace falta Docker con el complemento Compose v2.'
 docker compose config -q
 obtener_imagen() {
-  local nombre=sptmusic:1.6.1
+  local nombre=sptmusic:1.6.2
   local remota="ghcr.io/jgcmurcia/$nombre"
-  local archivo=sptmusic-1.6.1-linux-amd64.tar.gz
-  local base=https://github.com/jgcmurcia/sptmusic/releases/download/v1.6.1
+  local archivo=sptmusic-1.6.2-linux-amd64.tar.gz
+  local base=https://github.com/jgcmurcia/sptmusic/releases/download/v1.6.2
   [[ "$(uname -m)" == x86_64 ]] || fallar 'La imagen precompilada es para amd64. Omite --imagen para construir en este equipo.'
   if docker pull "$remota"; then
     docker image tag "$remota" "$nombre"
@@ -113,7 +113,7 @@ obtener_imagen() {
 if [[ "$imagen" == true ]]; then
   obtener_imagen
 else
-  docker build --build-arg "INCLUDE_SPOTDL=${CON_SPOTDL:-false}" --tag sptmusic:1.6.1 .
+  docker build --build-arg "INCLUDE_SPOTDL=${CON_SPOTDL:-false}" --tag sptmusic:1.6.2 .
 fi
 if [[ "$modo" == portainer ]]; then
   docker compose config | sed '/^name: /d' > portainer.yml
