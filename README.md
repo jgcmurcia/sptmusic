@@ -4,7 +4,7 @@
 
 Organiza tus listas **M3U y M3U8** desde el móvil o el ordenador. Detecta duplicados, repara rutas rotas y compara el estado de spotDL con los archivos del disco. Compara grabaciones en distintos formatos con Chromaprint, actualiza Navidrome y recibe los resultados en Gotify. El panel se ejecuta en tu servidor con Docker.
 
-**[Capturas](#capturas) · [Instalación](#instalación) · [Catálogo y novedades](#catálogo-de-spotify-y-novedades) · [Descubrir y MCP](#listas-y-descubrimiento) · [Duplicados](#comparar-versiones-y-limpiar-por-lotes) · [Huellas](#huellas-de-audio) · [Conexiones](#navidrome-y-gotify) · [Permisos](#permisos-de-escritura) · [Descargas y cron](#descargas-y-cron) · [Portainer](#portainer-como-alternativa-de-despliegue) · [Primera revisión](#qué-hacer-en-la-primera-revisión)**
+**[Capturas](#capturas) · [Instalación](#instalación) · [Catálogo y novedades](#catálogo-de-spotify-y-novedades) · [Descubrir y MCP](#listas-y-descubrimiento) · [Duplicados](#comparar-versiones-y-limpiar-por-lotes) · [Huellas](#huellas-de-audio) · [Conexiones](#navidrome-y-gotify) · [Permisos](#permisos-de-escritura) · [Pegar enlace](#pegar-un-enlace-de-spotify) · [Descargas y cron](#descargas-y-cron) · [Portainer](#portainer-como-alternativa-de-despliegue) · [Primera revisión](#qué-hacer-en-la-primera-revisión)**
 
 ## Capturas
 
@@ -37,7 +37,7 @@ En este ejemplo, las dos codificaciones de una señal de prueba obtuvieron un 97
 
 ## Instalación
 
-En Linux **amd64** puedes instalar la [imagen Docker 1.6.2](https://github.com/jgcmurcia/sptmusic/releases/tag/v1.6.2) sin compilar. Incluye spotDL, FFmpeg y Chromaprint. Se necesitan Git, Bash, curl, Docker Compose v2, un usuario normal con acceso a Docker y una carpeta de música existente. El análisis local funciona sin Internet después de instalar.
+En Linux **amd64** puedes instalar la [imagen Docker 1.7.0](https://github.com/jgcmurcia/sptmusic/releases/tag/v1.7.0) sin compilar. Incluye spotDL, FFmpeg y Chromaprint. Se necesitan Git, Bash, curl, Docker Compose v2, un usuario normal con acceso a Docker y una carpeta de música existente. El análisis local funciona sin Internet después de instalar.
 
 ```bash
 git clone https://github.com/jgcmurcia/sptmusic.git
@@ -48,9 +48,9 @@ cat datos/clave
 
 Sustituye el valor de `MUSIC_DIR` por la ruta del servidor. Las instalaciones nuevas permiten **lectura y escritura** en esa carpeta. Para empezar en solo lectura añade `--lectura`.
 
-El instalador comprueba la carpeta, genera una clave aleatoria y un archivo `.env`, carga `sptmusic:1.6.2` e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
+El instalador comprueba la carpeta, genera una clave aleatoria y un archivo `.env`, carga `sptmusic:1.7.0` e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
 
-- **Imagen precompilada.** La opción `--imagen` intenta descargar `ghcr.io/jgcmurcia/sptmusic:1.6.2`. Si el registro requiere autenticación o falla, descarga la misma imagen desde GitHub Releases, verifica su suma SHA-256 y la importa con Docker. Deja espacio temporal para el archivo comprimido.
+- **Imagen precompilada.** La opción `--imagen` intenta descargar `ghcr.io/jgcmurcia/sptmusic:1.7.0`. Si el registro requiere autenticación o falla, descarga la misma imagen desde GitHub Releases, verifica su suma SHA-256 y la importa con Docker. Deja espacio temporal para el archivo comprimido.
 - **Compilación local.** Para compilar en el host omite `--imagen`. Se incluyen FFmpeg y Chromaprint. Añade `CON_SPOTDL=true` delante de `bash instalar.sh` para incorporar también spotDL. Durante la construcción se ejecutan las pruebas.
 - **Actualización.** Si ya tienes una instalación, conserva una copia de `.env` y `datos/`, entra en la carpeta del proyecto y ejecuta `git pull --ff-only` seguido de `bash instalar.sh --imagen`. Los ajustes de acceso se mantienen y tendrás que volver a iniciar sesión.
 
@@ -207,6 +207,23 @@ Recarga el panel después de guardar. La conexión queda activa desde el momento
 
 **Gotify** recibe un resumen por lote con actividad, incluidas las recuperaciones manuales y programadas. Los avisos agrupan recuperadas, fallidas y canceladas. También se avisa de errores de lote o del reescaneo de Navidrome. Los lotes vacíos se omiten. Los mensajes automáticos excluyen títulos, rutas y credenciales. Un fallo de conexión aparece en Configuración y se mantienen las escrituras locales ya realizadas.
 
+## Pegar un enlace de Spotify
+
+Desde **Descargas → Pegar enlace** puedes procesar una canción, un álbum o una playlist sin añadirlos al catálogo. Para seguir a un artista usa **Catálogo Spotify**. [spotDL](https://spotdl.github.io/spotify-downloader/) obtiene los metadatos de Spotify y utiliza [yt-dlp](https://spotdl.github.io/spotify-downloader/installation/) para el audio de YouTube. El proveedor puede no tener una copia disponible.
+
+<p>
+  <img src="docs/imagenes/enlace-movil.png" width="290" alt="Elección de una nueva carpeta para el enlace desde el móvil">
+  <img src="docs/imagenes/enlace-revision.png" width="290" alt="Revisión de la copia local antes de guardarla en la carpeta elegida">
+</p>
+
+1. Pega la dirección completa de `open.spotify.com`. Los enlaces internacionales también funcionan. Si solo hay una carpeta asociada, comprueba el destino sugerido. Puedes elegir otra o seleccionar **Nueva carpeta** y escribir un nombre de primer nivel.
+2. Pulsa **Revisar enlace**. Para una canción se busca primero el identificador en los inventarios. Para un álbum o una playlist se puede usar una consulta guardada de ese enlace. Si hace falta, se consultan los metadatos con spotDL. El panel indica qué origen utilizó. Para renovar una lista registrada entra en **Descargas → Carpetas → Actualizar inventario**.
+3. Comprueba el destino, el total de referencias y las pistas encontradas. El análisis compara los nombres, los colaboradores y las etiquetas ya leídas en esa carpeta. Una misma pista puede estar presente en otras carpetas. Los casos dudosos quedan fuera del lote.
+4. Si hay una sola copia disponible, aparece marcada. En un álbum o playlist puedes elegir pistas individuales o marcar hasta el límite configurado en **Programar**. Tienen prioridad los archivos propios de `datos/entrada/` con la ruta relativa esperada. Para usar spotDL en lotes, incluye los identificadores de las grabaciones propias o de dominio público en `datos/permitidos.txt`, uno por línea. Con `WEB_OWN_TRACKS=true`, un enlace de una canción permite confirmar la titularidad o el dominio público para un solo intento.
+5. Pulsa **Iniciar** o **Descargar una vez**. La aplicación comprueba de nuevo los archivos y permisos antes de escribir. Puedes ver el resultado en **Descargas → Actividad**. No se sustituyen archivos, se conserva la M3U y el enlace puntual no se incorpora al cron.
+
+La vista previa se vincula a tu sesión. Caduca a los diez minutos y se invalida al cerrar el cuadro, al iniciar otra vista previa o al confirmar. En modo lectura puedes revisar el enlace sin procesar archivos. Los parámetros de uso compartido del enlace se descartan.
+
 ## Descargas y cron
 
 **Descargas → Carpetas** reúne las carpetas con música o M3U en el primer nivel, el catálogo, los enlaces `url.txt` y los estados de spotDL. Al analizar solo se leen archivos locales. Cada fila separa los archivos de audio en disco del número de pistas de la referencia. Si hay tres copias de una pista, cuentan como tres archivos y una coincidencia. Una misma pista en varias listas cuenta una vez por aparición. **Pendientes** incluye también las rutas rotas de las M3U y puede superar las ausencias de la referencia.
@@ -226,7 +243,7 @@ Los nombres de archivo y los datos de artista pueden variar. El recuento requier
 
 ### Comprobar coincidencias locales
 
-Al actualizar a la 1.6.2, pulsa **Biblioteca → Analizar biblioteca**. El análisis utiliza los inventarios guardados y permite revisar el resultado sin volver a consultar las listas.
+Para revisar el disco, pulsa **Biblioteca → Analizar biblioteca**. El análisis utiliza los inventarios guardados y permite revisar el resultado sin volver a consultar las listas.
 
 1. Abre **Descargas → Coincidencias**. Verás las referencias que el gestor pudo localizar por el título completo, el artista principal y los colaboradores, el orden del nombre o las etiquetas. Las coincidencias directas de siempre cuentan en **Carpetas**. Desde la fila de una carpeta, **Coincidencias** acota la vista a esa carpeta.
 2. Por ejemplo, la referencia `Vuelta - Radio Edit - Norte` puede corresponder al archivo `Norte, Sur - Vuelta - Radio Edit.flac`. Otra edición como `Norte, Sur - Vuelta - Directo.flac` queda aparte. Si el mismo título tiene varios grupos de colaboradores y faltan datos para distinguirlos, se indica **por revisar** y el cron omite esa entrada.
@@ -311,7 +328,7 @@ Si prefieres que el stack descargue la [imagen pública de GHCR](https://github.
 ```yaml
 services:
   compas:
-    image: ghcr.io/jgcmurcia/sptmusic:1.6.2
+    image: ghcr.io/jgcmurcia/sptmusic:1.7.0
     pull_policy: always
 ```
 
