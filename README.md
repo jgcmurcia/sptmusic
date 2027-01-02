@@ -37,7 +37,7 @@ En este ejemplo, las dos codificaciones de una señal de prueba obtuvieron un 97
 
 ## Instalación
 
-En Linux **amd64** puedes instalar la [imagen Docker 1.6.0](https://github.com/jgcmurcia/sptmusic/releases/tag/v1.6.0) sin compilar. Incluye spotDL, FFmpeg y Chromaprint. Se necesitan Git, Bash, curl, Docker Compose v2, un usuario normal con acceso a Docker y una carpeta de música existente. El análisis local funciona sin Internet después de instalar.
+En Linux **amd64** puedes instalar la [imagen Docker 1.6.1](https://github.com/jgcmurcia/sptmusic/releases/tag/v1.6.1) sin compilar. Incluye spotDL, FFmpeg y Chromaprint. Se necesitan Git, Bash, curl, Docker Compose v2, un usuario normal con acceso a Docker y una carpeta de música existente. El análisis local funciona sin Internet después de instalar.
 
 ```bash
 git clone https://github.com/jgcmurcia/sptmusic.git
@@ -48,9 +48,9 @@ cat datos/clave
 
 Sustituye el valor de `MUSIC_DIR` por la ruta del servidor. Las instalaciones nuevas permiten **lectura y escritura** en esa carpeta. Para empezar en solo lectura añade `--lectura`.
 
-El instalador comprueba la carpeta, genera una clave aleatoria y un archivo `.env`, carga `sptmusic:1.6.0` e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
+El instalador comprueba la carpeta, genera una clave aleatoria y un archivo `.env`, carga `sptmusic:1.6.1` e inicia el servicio. Imprime la dirección del panel y el resumen si el análisis termina en los primeros diez segundos. Los análisis más largos continúan en segundo plano.
 
-- **Imagen precompilada.** La opción `--imagen` intenta descargar `ghcr.io/jgcmurcia/sptmusic:1.6.0`. Si el registro requiere autenticación o falla, descarga la misma imagen desde GitHub Releases, verifica su suma SHA-256 y la importa con Docker. Deja espacio temporal para el archivo comprimido.
+- **Imagen precompilada.** La opción `--imagen` intenta descargar `ghcr.io/jgcmurcia/sptmusic:1.6.1`. Si el registro requiere autenticación o falla, descarga la misma imagen desde GitHub Releases, verifica su suma SHA-256 y la importa con Docker. Deja espacio temporal para el archivo comprimido.
 - **Compilación local.** Para compilar en el host omite `--imagen`. Se incluyen FFmpeg y Chromaprint. Añade `CON_SPOTDL=true` delante de `bash instalar.sh` para incorporar también spotDL. Durante la construcción se ejecutan las pruebas.
 - **Actualización.** Si ya tienes una instalación, conserva una copia de `.env` y `datos/`, entra en la carpeta del proyecto y ejecuta `git pull --ff-only` seguido de `bash instalar.sh --imagen`. Los ajustes de acceso se mantienen y tendrás que volver a iniciar sesión.
 
@@ -216,13 +216,20 @@ Recarga el panel después de guardar. La conexión queda activa desde el momento
 [Ver la vista móvil](docs/imagenes/inventarios16-movil.png) · [Comparar tres copias con el nombre invertido](docs/imagenes/inverso16.png)
 
 1. Pulsa **Actualizar inventario** y revisa el enlace. El catálogo tiene prioridad sobre `url.txt`. Si faltan ambos, se acepta una única consulta de Spotify del estado de sincronización. Se admiten enlaces de playlist, artista, álbum y canción con un ID de 22 caracteres. La aplicación descarta los parámetros de uso compartido. Las URL de las M3U quedan fuera.
-2. **Consultar** pide los metadatos a través de spotDL. Puede tardar hasta tres minutos. La consulta puede estar limitada por el proveedor, la disponibilidad de la lista o las restricciones de la cuenta. Las referencias nuevas se guardan en `datos/referencias/` y solo se usan si coinciden con el enlace actual y son al menos tan recientes como el estado de spotDL. Si falla la consulta o viene vacía, se conserva la referencia anterior. Sin una referencia disponible se muestra **Sin referencia**, aunque haya música en disco.
+2. **Consultar** inicia una consulta de metadatos en segundo plano. La imagen con spotDL 4.6.0 recoge los títulos, artistas e identificadores de las páginas de la playlist y evita las búsquedas individuales de letras y canciones. Puedes consultar la biblioteca, analizarla y detener la consulta mientras el panel muestra el tiempo transcurrido. El límite inicial es de cinco minutos. La consulta puede estar limitada por el proveedor, la disponibilidad de la lista o las restricciones de la cuenta. Las referencias nuevas se guardan en `datos/referencias/` y solo se usan si coinciden con el enlace actual y son al menos tan recientes como el estado de spotDL. Si falla la consulta o viene vacía, se conserva la referencia anterior. Sin una referencia disponible se muestra **Sin referencia**, aunque haya música en disco.
 3. **Pendientes** filtra la cola por carpeta. **Descargar** revisa las pistas con origen local o permiso permanente en esa carpeta y permite confirmar el lote. El botón **M3U** prepara un inventario `.local.m3u` con vista previa. Las descargas conservan tus M3U existentes. Puedes generar el inventario después de recuperar pistas.
 4. **Comparar** abre la revisión en esa carpeta. El gestor reconoce tanto `Título - Artista` como `Artista - Título` con un único separador. Mantiene los subtítulos y las ediciones con varios separadores en grupos independientes. Si una ruta rota tiene varias alternativas en la carpeta, se bloquea la recuperación automática para evitar otra copia. Revisa las versiones y sus huellas antes de mover audio.
 
 Los nombres de archivo y los datos de artista pueden variar. El recuento requiere archivos con contenido en la carpeta esperada. Un nombre coincidente por sí solo no garantiza que las grabaciones sean iguales.
 
 **Descargas → Registros de spotDL** muestra los contadores de los últimos 12 registros de la consola y se actualiza cada seis segundos mientras está abierto. Es un resumen de mensajes. Los errores repetidos pueden corresponder a una misma pista. **Actividad** guarda los resultados de la cola y muestra los 100 eventos más recientes.
+
+### Si una consulta se demora
+
+- **Analizar biblioteca** vuelve a comparar el disco con las referencias locales. Puedes hacerlo sin consultar Spotify de nuevo.
+- **Detener** interrumpe la consulta actual. El resultado se muestra en **Descargas → Actividad**. Si llegó al límite, revisa el aviso junto a la carpeta. El gestor solo presenta los diagnósticos que pudo identificar y descarta la salida privada del proceso.
+- Si aparece un límite de solicitudes, deja pasar un tiempo antes de volver a consultar. Para un error de acceso, revisa la visibilidad de la playlist. Un tiempo de espera agotado por sí solo no identifica el motivo.
+- Puedes ajustar `SPOTDL_METADATA_TIMEOUT` en la sección `environment` del servicio `compas`. Acepta valores de 30 a 1800 segundos. Si no está definido o está fuera de rango, se aplican 300 segundos. La consulta en curso reserva el motor hasta que termina o se detiene. Durante ese intervalo no se inician otros lotes.
 
 ### Conectar un catálogo y un estado anterior
 
@@ -293,7 +300,7 @@ Si prefieres que el stack descargue la [imagen pública de GHCR](https://github.
 ```yaml
 services:
   compas:
-    image: ghcr.io/jgcmurcia/sptmusic:1.6.0
+    image: ghcr.io/jgcmurcia/sptmusic:1.6.1
     pull_policy: always
 ```
 
@@ -323,6 +330,7 @@ Cada sustitución desde el panel guarda los bytes anteriores en `datos/backups`.
 | Ajuste | Valor de partida | Uso |
 | --- | --- | --- |
 | LOCAL_TZ | `Europe/Madrid` | Zona horaria del cron |
+| SPOTDL_METADATA_TIMEOUT | `300` | Límite por consulta remota del inventario, en segundos |
 | SPOTDL_FORMAT | `mp3` | Extensión para las nuevas pistas del manifiesto |
 | MUSIC_MOUNT | Vacío | Punto de montaje que debe existir al instalar o cambiar permisos |
 | MUSIC_DIR | `/srv/music` | Carpeta del host que se monta en `/music` |
