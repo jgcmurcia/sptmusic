@@ -93,7 +93,7 @@ def source(data, key):
     return None
 
 
-def inspect_library(idx, fmt):
+def inspect_library(idx, fmt, direct=None):
     """Solo cuentan como disponibles las pistas que existen y tienen contenido."""
     pending, manifests, warnings = {}, [], []
     local = LocalMatches(idx)
@@ -111,7 +111,9 @@ def inspect_library(idx, fmt):
     for row in idx.summary['missing']:
         alternatives=idx.recordings.get(audio_key(row['target'])) or local.possible(row['target'])
         register(row['target'], row['path'], fix=row['fix'] or ('Revisar copias' if alternatives else ''))
-    for item,entries,origin in records(idx,warnings):
+    items = records(idx,warnings) if direct is None else [
+        (dict(folder=direct.folder),direct.songs,'Enlace puntual')]
+    for item,entries,origin in items:
         folder=item['folder']
         found=invalid=review=0
         matches=[]
@@ -142,6 +144,8 @@ def inspect_library(idx, fmt):
                               found=found,unknown=invalid,
                               matches=matches,review=review,
                               missing=len(entries)-found-invalid-review if entries is not None else None))
+    if direct is not None:
+        pending={k:v for k,v in pending.items() if 'Enlace puntual' in v['origins']}
     return pending, manifests, warnings
 
 
@@ -246,8 +250,8 @@ class Downloads:
         with self.connect() as db:
             return bool(db.execute('UPDATE settings SET slot=? WHERE slot<?',(slot, slot)).rowcount)
 
-    def snapshot(self, idx):
-        pending, manifests, warnings = inspect_library(idx, self.fmt)
+    def snapshot(self, idx, direct=None):
+        pending, manifests, warnings = inspect_library(idx, self.fmt, direct)
         permitted = allowed(self.data)
         engine = bool(shutil.which('spotdl'))
         with self.connect() as db:
@@ -282,6 +286,8 @@ class Downloads:
             status = 'blocked' if reason else ('stopped' if attempts >= self.config['attempts']
                      else 'failed' if attempts else 'ready')
             can_confirm=bool(tid and self.writable and engine and web_consent() and reason=='Sin origen autorizado')
+            if direct is not None and not direct.single:
+                can_confirm=False
             rows.append(dict(**rec, id=digest(json.dumps([key,tid,kind]).encode()), trackId=tid, source=kind, status=status,canConfirm=can_confirm,
                              attempts=attempts, at=last.get('at',0), lastError=last.get('message',''),
                              reason=reason or last.get('message','')))
@@ -315,7 +321,7 @@ class Downloads:
                        (stamp(),key,result,origin,message))
             db.execute('DELETE FROM events WHERE id <= (SELECT max(id) FROM events)-1000')
 
-    def batch(self, idx, origin, selected, report):
+    def batch(self, idx, origin, selected, report, *, direct=None):
         stats = dict(ok=0,error=0,cancel=0)
         require(self.writable,'Música en solo lectura.')
         with lock(self.data):
@@ -323,7 +329,10 @@ class Downloads:
             fresh = Index(idx.root,idx.data,idx.aliases)
             fresh.run()
             require(not fresh.incomplete, 'La lectura de la biblioteca ha sido incompleta.')
-            rows = self.snapshot(fresh)['rows']
+            if direct is not None:
+                require(origin=='manual' and isinstance(selected,dict),'El enlace solo admite una selección manual.')
+                direct.validate(fresh)
+            rows = self.snapshot(fresh,direct)['rows']
             limit=self.config['limit']
             once=None
             if isinstance(selected,dict):
@@ -368,7 +377,7 @@ class Downloads:
                         else:
                             run_authorized(self.data, row['trackId'], dest, self.cancel, once=once)
                         stats['ok'] += 1
-                        self.record(key,'ok',origin,'Recuperada desde '+row['source'])
+                        self.record(key,'ok',origin,'Recuperada desde '+(row['source'] or 'spotDL'))
                     except (ValueError, OSError) as exc:
                         msg = str(exc) if isinstance(exc, ValueError) else (exc.strerror or 'Error de archivo.')
                         result = 'cancel' if self.cancel.is_set() else 'error'

@@ -148,7 +148,7 @@ def metadata_timeout():
 
 
 def metadata_command(program,url,out):
-    if program=='/opt/motor/bin/spotdl' and '/playlist/' in url:
+    if program=='/opt/motor/bin/spotdl' and url.split('/')[-2] in ('playlist','album','track'):
         return ['/opt/motor/bin/python',str(Path(__file__).with_name('playlist_metadata.py')),url,str(out)]
     return [program,'save',url,'--save-file',str(out),'--threads','2','--max-retries','2','--lyrics']
 
@@ -209,10 +209,8 @@ def process(args,stage,cancel,timeout):
 
 
 
-def save_metadata(idx,folder,url,cancel):
-    require(isinstance(folder,str) and valid_rel(folder) and '/' not in folder and
-            url and canonical(url)==url and source_link(idx,folder)==url,
-            'Enlace de carpeta no válido o modificado. Actualiza la biblioteca.')
+def read_metadata(idx,url,cancel):
+    require(url and canonical(url)==url,'Enlace de Spotify no válido.')
     program=shutil.which('spotdl')
     require(program,'Falta el motor spotDL.')
     with tempfile.TemporaryDirectory(dir=idx.data,prefix='.consulta-') as name:
@@ -229,12 +227,20 @@ def save_metadata(idx,folder,url,cancel):
                 reason or 'No se recibió ninguna pista. Se mantiene la referencia anterior.')
         fields=('name','title','artist','artists','song_id','id','url')
         songs=[{k:s[k] for k in fields if k in s} if isinstance(s,dict) else {} for s in songs]
-        new=json.dumps(dict(at=stamp(),url=url,songs=songs),ensure_ascii=False).encode()
-        require(len(new)<=MAX_SIZE,'El inventario supera 8 MiB.')
-        with lock(idx.data):
-            require(not cancel.is_set(),'Cancelado.')
-            require(source_link(idx,folder)==url,'El origen ha cambiado. Repite la consulta.')
-            path=cache(idx.data,folder)
-            path.parent.mkdir(mode=0o700,exist_ok=True)
-            atomic(path,new,digest(read_regular(path)) if path.exists() else None)
-            return len(songs)
+        return songs
+
+
+def save_metadata(idx,folder,url,cancel):
+    require(isinstance(folder,str) and valid_rel(folder) and '/' not in folder and
+            url and canonical(url)==url and source_link(idx,folder)==url,
+            'Enlace de carpeta no válido o modificado. Actualiza la biblioteca.')
+    songs=read_metadata(idx,url,cancel)
+    new=json.dumps(dict(at=stamp(),url=url,songs=songs),ensure_ascii=False).encode()
+    require(len(new)<=MAX_SIZE,'El inventario supera 8 MiB.')
+    with lock(idx.data):
+        require(not cancel.is_set(),'Cancelado.')
+        require(source_link(idx,folder)==url,'El origen ha cambiado. Repite la consulta.')
+        path=cache(idx.data,folder)
+        path.parent.mkdir(mode=0o700,exist_ok=True)
+        atomic(path,new,digest(read_regular(path)) if path.exists() else None)
+        return len(songs)

@@ -22,6 +22,7 @@ from acoustic import Acoustic
 from integrations import Integrations, changed, NAMES
 from access import configured_write, mount_allows_write, probe
 from downloads import Downloads, last_logs
+from direct import DirectLink
 from sources import metadata_timeout, canonical
 from library import CAT, DEFAULT_MUSIC, Index, MAX_SIZE, read_regular, require, stamp
 
@@ -55,11 +56,13 @@ class Service:
         self.inventory_cancel = Event()
         self.inventory_started = 0
         self.inventory_folder = None
+        self.direct = None
+        self.active_direct = None
         self.progress = {}
         self.error = ''
         self.version = 0
 
-    def start_inventory(self,folder,url):
+    def start_inventory(self,folder,url,direct=None):
         require(self.idx and not self.status()['busy'],'Espera a que termine el análisis local.')
         require(not self.inventory_folder,'Ya hay una consulta en curso. Puedes detenerla en el panel.')
         require(folder and len(folder)<=255 and '/' not in folder and url and canonical(url)==url,
@@ -67,19 +70,29 @@ class Service:
         self.inventory_started=time.monotonic()
         self.inventory_folder=folder
         self.inventory_cancel.clear()
-        self.inventory_task=asyncio.create_task(self.run_inventory(self.idx,folder,url))
+        if direct:
+            self.direct=direct
+        self.active_direct=direct
+        self.inventory_task=asyncio.create_task(self.run_inventory(self.idx,folder,url,direct))
 
-    async def run_inventory(self,idx,folder,url):
+    async def run_inventory(self,idx,folder,url,direct=None):
         try:
+            if direct:
+                await asyncio.to_thread(direct.prepare,idx,self.downloads,self.inventory_cancel)
+                return
             await asyncio.to_thread(self.downloads.refresh,idx,folder,url,self.inventory_cancel)
-        except ValueError:
-            # La consulta deja el motivo en Actividad, separado de los errores de la biblioteca.
-            pass
+        except ValueError as exc:
+            if direct:
+                direct.error=str(exc) or 'No se pudo preparar el enlace.'
         except Exception:
             logging.exception('No se pudo completar la consulta de metadatos')
-            self.error='Consulta interrumpida. Revisa los datos del contenedor.'
+            if direct:
+                direct.error='Consulta interrumpida. Revisa la carpeta y los datos del contenedor.'
+            else:
+                self.error='Consulta interrumpida. Revisa los datos del contenedor.'
         finally:
             self.inventory_folder=None
+            self.active_direct=None
             self.version+=1
 
     def status(self):
@@ -114,7 +127,8 @@ class Service:
                 return
             if job:
                 self.report('Revisando descargas')
-                stats = await asyncio.to_thread(self.downloads.batch, self.idx, *job, self.report)
+                opts={'direct':job[2]} if len(job)==3 else {}
+                stats = await asyncio.to_thread(self.downloads.batch, self.idx, *job[:2], self.report, **opts)
             if cleanup is not None:
                 self.report('Aplicando la revisión de duplicados')
                 await asyncio.to_thread(quality.apply,self.idx,cleanup)
@@ -258,7 +272,7 @@ async def headers(request, handler):
 
 async def static(request):
     name = request.match_info.get('name', 'index.html')
-    if name not in {'index.html', 'app.css', 'app.js', 'quality.js', 'discover.js', 'mark.svg', 'ios.css', 'manifest.webmanifest'}:
+    if name not in {'index.html', 'app.css', 'app.js', 'quality.js', 'discover.js', 'direct.js', 'mark.svg', 'ios.css', 'manifest.webmanifest'}:
         raise web.HTTPNotFound()
     return web.FileResponse(ASSETS / name)
 
@@ -274,7 +288,7 @@ async def api(request):
     body = {}
     require(request.headers.get('Sec-Fetch-Site')!='cross-site','Petición de otro sitio bloqueada.')
     if post:
-        if action in ('login','discover','readTags','follow','inventory','download'):
+        if action in ('login','discover','readTags','follow','inventory','download','linkPreview','linkApply','linkDiscard'):
             request = request.clone(client_max_size=8192)
         require(request.content_type == 'application/json' and request.headers.get('X-Compas') == '1',
                 'Petición no admitida.')
@@ -296,10 +310,20 @@ async def api(request):
         return respond({'error': 'Inicia sesión.'}, 401)
     if post and action == 'logout':
         s.sessions.pop(token, None)
+        if s.direct and s.direct.owner==token:
+            if s.active_direct is s.direct:
+                s.inventory_cancel.set()
+            s.direct=None
         res = respond({'ok': True})
         res.del_cookie('compas')
         return res
     if not post:
+        if action=='linkPreview':
+            require(s.direct,'Revisa el enlace antes de continuar.')
+            s.direct.check(token,request.query.get('ref'))
+            if not s.direct.view or s.active_direct is s.direct:
+                return respond({'pending':True,'inventory':s.status()['inventory']},202)
+            return respond(s.direct.view)
         if action == 'status':
             return respond(s.status())
         if action == 'logs':
@@ -364,6 +388,24 @@ async def api(request):
         result = s.downloads.configure(body)
         s.version += 1
         return respond(result)
+    elif action=='linkPreview':
+        require(s.idx,'Espera al análisis inicial.')
+        direct=DirectLink(token,body,s.idx)
+        s.start_inventory(direct.folder,direct.url,direct)
+        return respond({'ref':direct.ref},202)
+    elif action=='linkApply':
+        require(s.direct,'Revisa el enlace antes de continuar.')
+        s.direct.check(token,body.get('ref'))
+        selected=s.direct.selection(body)
+        s.start(job=('manual',selected,s.direct))
+        s.direct=None
+        return respond({'ok':True},202)
+    elif action=='linkDiscard':
+        if s.direct and s.direct.owner==token and s.direct.ref==body.get('ref'):
+            if s.active_direct is s.direct:
+                s.inventory_cancel.set()
+            s.direct=None
+        return respond({'ok':True})
     elif action=='inventory':
         require(body.get('confirm') is True and isinstance(body.get('folder'),str) and
                 isinstance(body.get('url'),str),'Confirma la consulta del inventario.')
@@ -371,6 +413,9 @@ async def api(request):
         return respond({'ok':True},202)
     elif action=='stopInventory':
         require(s.inventory_folder,'Ya ha terminado la consulta.')
+        if s.active_direct or 'ref' in body:
+            require(s.active_direct and s.active_direct.owner==token and
+                    body.get('ref',s.active_direct.ref)==s.active_direct.ref,'La consulta ha cambiado.')
         s.inventory_cancel.set()
         return respond({'ok':True})
     elif action=='download':

@@ -33,6 +33,8 @@ def example(root, data):
                 f=artist+', Sur - '+title+'.wav'
             sample(folder/f, 100+j)
             songs.append(dict(name=title,artist=artist))
+            if i==3 and j==4:
+                songs[-1]['song_id']='P'*22
             lines.append(f)
         if i in (0,3,6,9,10):
             lines.extend(lines[2:5])

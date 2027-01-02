@@ -32,3 +32,7 @@ for dest in names:
 (local/'Archivo.m3u').write_text('#EXTM3U\n'+'\n'.join(names)+'\n')
 (local/'url.txt').write_text('https://open.spotify.com/intl-es/playlist/'+'X'*22+'?si=test')
 (Path('/music')/'Amanecer'/'url.txt').write_text('https://open.spotify.com/artist/'+'A'*22)
+
+entrada=Path('/data/entrada/Grabaciones')
+entrada.mkdir(parents=True,exist_ok=True)
+shutil.copyfile(root/'Horizonte - Sur.mp3',entrada/'Pista 05 - Radio Edit - Sesión 04.mp3')

@@ -39,7 +39,10 @@ def minimal(item):
 
 
 def collect(api,url):
-    page=api.playlist_items(url)
+    kind=url.split('/')[-2]
+    if kind=='track':
+        return [minimal({'track':api.track(url)})]
+    page=api.album_tracks(url) if kind=='album' else api.playlist_items(url)
     rows=[]
     seen=set()
     total=None
@@ -51,7 +54,7 @@ def collect(api,url):
             if total is not None and total!=size:
                 raise ValueError('incomplete_inventory')
             total=size
-        rows.extend(minimal(item) for item in page['items'])
+        rows.extend(minimal({'track':item} if kind=='album' else item) for item in page['items'])
         cursor=page.get('next')
         if not cursor:
             if total is not None and len(rows)!=total:
@@ -64,8 +67,8 @@ def collect(api,url):
 
 
 def main(url,output):
-    if not re.fullmatch(r'https://open\.spotify\.com/playlist/[a-zA-Z0-9]{22}',url):
-        raise ValueError('invalid_playlist')
+    if not re.fullmatch(r'https://open\.spotify\.com/(?:playlist|album|track)/[a-zA-Z0-9]{22}',url):
+        raise ValueError('invalid_spotify_link')
     songs=collect(client(),url)
     with Path(output).open('x',encoding='utf-8') as file:
         json.dump(songs,file,ensure_ascii=False)

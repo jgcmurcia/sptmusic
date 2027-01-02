@@ -78,7 +78,7 @@ function header(){
   };
   const actions={
     discover:btn('readTags','Leer etiquetas','scan')+btn('showMcp','Conectar MCP','waves','','primary'),
-    downloads:btn('schedule','Programar','time')+btn('retry','Descargar lote','download','','primary'),
+    downloads:btn('directOpen','Pegar enlace','plus','','primary')+btn('schedule','Programar','time')+btn('retry','Descargar lote','download'),
     lists:btn('merge','Combinar','merge')+btn('new','Nueva lista','plus','','primary'),
     music:btn('inventory','Generar inventario','lists','','primary'),
     copy:btn('csv','Informe CSV','download')+btn('deep','Verificar audio','shield','','primary'),
@@ -559,6 +559,12 @@ async function action(a,v,target){
       localStorage.setItem('appearance',root.dataset.theme);break;
     }
     case 'schedule':scheduleDialog();break;
+    case 'directOpen':Direct.open();break;
+    case 'directBack':Direct.open(true);break;
+    case 'directPreview':await Direct.preview(target);break;
+    case 'directApply':await Direct.apply(target);break;
+    case 'directAll':Direct.all();break;
+    case 'directPage':Direct.turn(v);break;
     case 'guide':guide();break;
     case 'showSources':dialog.close();go('downloads','sync');break;
     case 'folderQueue':go('downloads');q=v+'/';renderBody();break;
@@ -652,8 +658,10 @@ document.addEventListener('keydown',e=>{
   if(e.target.matches('tr[data-act]')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.click()}
   if(e.key==='Escape')document.body.classList.remove('menu');
 });
+dialog.addEventListener('close',()=>{if(!dialog.open)Direct.close()});
 document.addEventListener('input',e=>{
   const el=e.target;
+  if(el.id==='directUrl'){Direct.detect();return}
   if(el.id==='catUrl'){Catalog.detect();return}
   if(el.id==='artistQuery'){Discover.search(el.value);return}
   if(el.id==='query'||el.id==='filter'){
@@ -664,6 +672,7 @@ document.addEventListener('input',e=>{
   if(el.id==='dquery'||el.id==='dfilter'){if(el.id==='dquery')dq=el.value;else df=el.value;dn=0;detailRows()}
 });
 document.addEventListener('change',async e=>{
+  if(e.target.closest('.direct')){Direct.change(e.target);return}
   if(e.target.id==='ownCheck'){$('[data-act=submitOnce]').disabled=!e.target.checked;return}
   if(e.target.matches('.cat-pick,#allCats')){Catalog.pick(e.target);return}
   if(e.target.id==='qualityScope'){await Review.scope(e.target.value);return}

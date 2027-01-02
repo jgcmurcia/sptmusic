@@ -113,6 +113,19 @@ td{padding-block:13px}
 .dlstat small{overflow-wrap:anywhere;max-width:100%}
 button.dlstat:hover{background:var(--bg2)}
 .track-ref{display:block;word-break:break-all;user-select:all}
+.direct small{display:block;color:var(--muted);line-height:1.45}
+.direct select,.direct input[type=url]{width:100%;max-width:100%;font-size:16px}
+.direct-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-radius:16px;padding:13px 0;background:var(--bg2);font-size:12px;color:var(--muted);text-align:center}
+.direct-counts div+div{border-left:1px solid var(--hair)}
+.direct-counts b{display:block;font-size:23px;margin-bottom:3px;letter-spacing:-.7px;color:var(--ink);font-variant-numeric:tabular-nums}
+.direct-counts div:last-child b{color:var(--accent)}
+.direct-item{display:flex;gap:12px;align-items:center;font-size:14px;line-height:1.4;padding:12px 0;border-bottom:1px solid var(--hair)}
+.direct-item .i{color:var(--muted);flex-shrink:0}
+.direct-item .directPick{accent-color:var(--accent);flex-shrink:0}
+.direct-item:has(input){cursor:pointer}
+.direct-item span small{margin-top:3px}
+.direct>.mass{align-items:flex-start;line-height:1.4}
+@media(max-width:480px){header .actions:has([data-act=directOpen]) button{font-size:12px;padding:9px 10px}header .actions [data-act=directOpen]{flex-basis:100%}.direct-counts{font-size:11px}}
 .track-error{background:var(--light);padding:9px 12px;border-radius:10px;font-size:13px;margin:6px 0;line-height:1.45}
 .track-error strong{display:block;font-size:12px;color:var(--accent);margin-bottom:2px}
 .local-match small,.local-match b{display:block}
