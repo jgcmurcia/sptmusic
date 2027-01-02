@@ -142,7 +142,7 @@ class Queue(Sandbox,unittest.TestCase):
         self.assertEqual(self.target.read_bytes(),b'sintetico')
 
     def test_disabled_engine_and_untrusted_paths(self):
-        with patch('downloads.shutil.which',return_value='/example/spotdl'),patch('downloads.subprocess.Popen') as shell:
+        with patch('downloads.shutil.which',return_value='/example/spotdl'),patch('sources.subprocess.Popen') as shell:
             self.batch()
             shell.assert_not_called()
         self.local.symlink_to(self.dir/'Dos - Grupo.flac')
@@ -164,7 +164,7 @@ class Queue(Sandbox,unittest.TestCase):
             (kw['cwd']/'archivo.mp3').write_bytes(b'test-only')
             return program
         (self.data/'permitidos.txt').write_text(ID)
-        with patch('downloads.shutil.which',return_value='/test/spotdl'),patch('downloads.subprocess.Popen',side_effect=fake_process):
+        with patch('downloads.shutil.which',return_value='/test/spotdl'),patch('sources.subprocess.Popen',side_effect=fake_process):
             self.batch()
             self.assertEqual(len(calls),1)
             self.assertTrue(calls[0][2].endswith('/'+ID))

@@ -21,7 +21,7 @@ from library import digest, entry_path, fold, read_regular, require, safe_path, 
 
 MB = 'https://musicbrainz.org/ws/2/release-group/'
 ROUTER = 'https://openrouter.ai/api/v1/chat/completions'
-CONTACT = 'SPTMusic/1.5.0 (https://github.com/jgcmurcia/sptmusic)'
+CONTACT = 'SPTMusic/1.6.0 (https://github.com/jgcmurcia/sptmusic)'
 DAY = 86400
 MODEL = 'openai/gpt-4.1-mini'
 

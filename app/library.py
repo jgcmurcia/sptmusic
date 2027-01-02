@@ -34,6 +34,18 @@ def fold(s):
     return unicodedata.normalize("NFC", s).casefold()
 
 
+def recording_key(folder, stem):
+    """Admite los dos órdenes del script antiguo sin perder versiones ni cruzar carpetas."""
+    parts = fold(stem).split(' - ')
+    if len(parts) == 2 and all(part.strip() for part in parts):
+        return folder, tuple(sorted(part.strip() for part in parts))
+    return folder, (fold(stem),)
+
+
+def audio_key(path):
+    return recording_key(posix.dirname(path),posix.splitext(posix.basename(path))[0])
+
+
 def extension(s):
     return posix.splitext(s)[1].lower()
 
@@ -146,6 +158,7 @@ class Index:
         self.audio, self.folders, self.lists = {}, {'.'}, {}
         self.refs = {}
         self.excluded = set()
+        self.recordings = defaultdict(list)
         self.names, self.paths = defaultdict(list), defaultdict(list)
         self.warnings = []
         self.incomplete = False
@@ -187,6 +200,8 @@ class Index:
                         self.audio[key] = (st.st_size, signature(st), (st.st_dev, st.st_ino))
                         self.names[fold(fn)].append(key)
                         self.paths[fold(key)].append(key)
+                        if st.st_size:
+                            self.recordings[audio_key(key)].append(key)
                 except OSError as exc:
                     warn(exc)
 
@@ -229,7 +244,8 @@ class Index:
             decoded = unquote(key)
             if decoded in self.audio:
                 return 'ok', decoded, ''
-        choices = self.paths.get(fold(key)) or self.names.get(fold(posix.basename(key)), [])
+        choices = (self.paths.get(fold(key)) or self.recordings.get(audio_key(key)) or
+                   self.names.get(fold(posix.basename(key)), []))
         suggestion = entry_path(posix.relpath(choices[0], directory or '.')) if len(choices) == 1 else ''
         return 'missing', key, suggestion
 

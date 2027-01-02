@@ -61,20 +61,28 @@ class Service:
     def report(self, label, count=0, total=0):
         self.progress = dict(label=label, count=count, total=total)
 
-    def start(self, deep=False, change=None, job=None, acoustic=False, cleanup=None, tags=False):
+    def start(self, deep=False, change=None, job=None, acoustic=False, cleanup=None, tags=False, inventory=None):
         require(not self.status()['busy'], 'Ya hay una operación en curso.')
         self.error = ''
         self.report('Preparando análisis')
         if job:
             require(self.idx and self.writable, 'Activa la escritura para recuperar archivos.')
             self.downloads.cancel.clear()
+        if inventory is not None:
+            require(self.idx,'Espera al análisis inicial.')
+            self.downloads.cancel.clear()
         self.stop_audio.clear()
         self.listening = acoustic or tags
-        self.task = asyncio.create_task(self.run(deep, change, job, acoustic, cleanup, tags))
+        self.task = asyncio.create_task(self.run(deep, change, job, acoustic, cleanup, tags, inventory))
 
-    async def run(self, deep, change, job=None, acoustic=False, cleanup=None, tags=False):
+    async def run(self, deep, change, job=None, acoustic=False, cleanup=None, tags=False, inventory=None):
         stats = None
         try:
+            if inventory is not None:
+                self.report('Consultando el inventario de Spotify')
+                await asyncio.to_thread(self.downloads.refresh,self.idx,*inventory)
+                self.version+=1
+                return
             if tags:
                 await asyncio.to_thread(self.discovery.scan,self.idx,self.report,self.stop_audio)
                 self.version += 1
@@ -111,7 +119,7 @@ class Service:
             self.version += 1
         except Exception as e:
             self.error = str(e) or 'Error en la operación.'
-            if cleanup is not None:
+            if cleanup is not None or inventory is not None:
                 self.version += 1
             if job:
                 await self.integrations.request('gotify',message='No se ha podido completar el lote. Revisa SPT Music.',priority=6)
@@ -238,7 +246,7 @@ async def api(request):
     body = {}
     require(request.headers.get('Sec-Fetch-Site')!='cross-site','Petición de otro sitio bloqueada.')
     if post:
-        if action in ('login','discover','readTags','follow'):
+        if action in ('login','discover','readTags','follow','inventory','download'):
             request = request.clone(client_max_size=8192)
         require(request.content_type == 'application/json' and request.headers.get('X-Compas') == '1',
                 'Petición no admitida.')
@@ -328,6 +336,16 @@ async def api(request):
         result = s.downloads.configure(body)
         s.version += 1
         return respond(result)
+    elif action=='inventory':
+        require(body.get('confirm') is True and isinstance(body.get('folder'),str) and
+                isinstance(body.get('url'),str),'Confirma la consulta del inventario.')
+        s.start(inventory=(body['folder'],body['url']))
+        return respond({'ok':True},202)
+    elif action=='download':
+        require(body.get('confirm') is True and (body.get('own') is True or 'ids' in body),
+                'Selecciona y confirma las pistas.')
+        s.start(job=('manual',body))
+        return respond({'ok':True},202)
     elif action == 'retry':
         tid = body.get('id')
         require(tid is None or (isinstance(tid, str) and len(tid)==64), 'Identificador incorrecto.')

@@ -27,7 +27,7 @@ if [[ "$modo" != spotdl ]]; then
 fi
 con_spotdl=false
 if [[ "$modo" != spotiflac ]]; then con_spotdl=true; fi
-imagen="compas-consola-$modo:1.5.0"
+imagen="compas-consola-$modo:1.6.0"
 if ! docker image inspect "$imagen" >/dev/null 2>&1 || [[ "${RECONSTRUIR:-0}" == 1 ]]; then
   docker build --build-arg "CON_SPOTDL=$con_spotdl" -t "$imagen" "$destino"
 fi

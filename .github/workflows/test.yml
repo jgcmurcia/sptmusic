@@ -65,8 +65,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version="$(docker image inspect sptmusic:1.5.0 --format '{{ index .Config.Labels "org.opencontainers.image.version" }}')"
-          [[ "$version" = "1.5.0" ]]
+          version="$(docker image inspect sptmusic:1.6.0 --format '{{ index .Config.Labels "org.opencontainers.image.version" }}')"
+          [[ "$version" = "1.6.0" ]]
           if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "La versión ya se distribuyó."
             exit 0
@@ -116,4 +116,4 @@ jobs:
           file="sptmusic-$VERSION-linux-amd64.tar.gz"
           gh release create "v$VERSION" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "SPT Music $VERSION" \
-            --notes 'Imagen Docker para Linux amd64 con spotDL, FFmpeg y Chromaprint. Catálogo de playlists, artistas, álbumes y canciones. Seguimiento diario opcional por nombre en MusicBrainz. Sustitución de rutas MP3 por FLAC en listas, resumen de espacio y elección individual para grabaciones con duraciones distintas. Ejecuta `bash instalar.sh --imagen` desde el proyecto actualizado. Para Portainer añade `--portainer`. Las claves se configuran únicamente en tu servidor.'
+            --notes 'Imagen Docker para Linux amd64. La vista Carpetas combina estados de spotDL, url.txt, catálogo e inventarios locales. Permite consultar metadatos y recuperar archivos propios por pista o carpeta. Detecta títulos con el artista delante o detrás y reúne las copias para su revisión. La lectura del estado anterior es opcional mediante LEGACY_SYNC. Las credenciales y los permisos permanecen en el servidor.'

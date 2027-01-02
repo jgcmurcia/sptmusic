@@ -21,3 +21,14 @@ for name,seconds in [('Cielo - Norte.mp3',25),('Cielo - Norte.flac',25),
     subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','anoisesrc=seed=221:color=pink',
                     '-t',str(seconds),'-ar','44100','-threads','1',str(versions/name)],check=True)
 (versions/'Ediciones.m3u8').write_text('#EXTM3U\nCielo - Norte.mp3\nViaje - Mar.mp3\nViaje - MAR.mp3\n')
+
+# Dos órdenes de los metadatos de un mismo archivo de prueba.
+import shutil
+local=Path('/music')/'Archivo'
+local.mkdir()
+names=['Sur - Horizonte.mp3','Horizonte - Sur.mp3','Horizonte - Sur.flac']
+for dest in names:
+    shutil.copyfile(root/('Horizonte - Sur.'+dest.split('.')[-1]),local/dest)
+(local/'Archivo.m3u').write_text('#EXTM3U\n'+'\n'.join(names)+'\n')
+(local/'url.txt').write_text('https://open.spotify.com/intl-es/playlist/'+'X'*22+'?si=test')
+(Path('/music')/'Amanecer'/'url.txt').write_text('https://open.spotify.com/artist/'+'A'*22)

@@ -78,7 +78,7 @@ function header(){
   };
   const actions={
     discover:btn('readTags','Leer etiquetas','scan')+btn('showMcp','Conectar MCP','waves','','primary'),
-    downloads:btn('schedule','Programar','time')+btn('retry','Reintentar lote','scan','','primary'),
+    downloads:btn('schedule','Programar','time')+btn('retry','Descargar lote','download','','primary'),
     lists:btn('merge','Combinar','merge')+btn('new','Nueva lista','plus','','primary'),
     music:btn('inventory','Generar inventario','lists','','primary'),
     copy:btn('csv','Informe CSV','download')+btn('deep','Verificar audio','shield','','primary'),
@@ -112,7 +112,7 @@ function downloadCard(){
   const {dl,available,expected,queued,synced}=downloadsOverview();
   return `<section class="panel dc">
     <div class="spread"><div class="row"><i class="symbol">${icon('download')}</i><h2>Descargas</h2></div>${btn('go','Ver cola','next','downloads','link reverse')}</div>
-    <div class="row dialrow">${dial(synced)}<div><strong>${expected?`${n(available)} de ${n(expected)}`:'Sin historial'}</strong><p>${expected?'Pistas de spotDL en disco':'Importa tus archivos .spotdl'}</p></div></div>
+    <div class="row dialrow">${dial(synced)}<div><strong>${expected?`${n(available)} de ${n(expected)}`:n(S.tracks.length)+' archivos'}</strong><p>${expected?'Pistas de spotDL en disco':'Sin referencia de spotDL'}</p></div></div>
     <div class="spread dfoot"><span>${n(dl.rows.length)} en cola</span><span class="muted">${queued?queued+' para reintentar':dl.next?esc(when(dl.next,dl.zone)):'Sin lote activo'}</span></div>
   </section>`;
 }
@@ -148,29 +148,30 @@ function logRows(dl){
 function downloadScreen(){
   const {dl,available,expected,queued,synced}=downloadsOverview(),cfg=dl.config;
   const lines=`<div class="overview-grid">
-    <article class="panel dlstat"><span>En disco · spotDL</span><strong>${n(available)} <em>/ ${n(expected)}</em></strong><div class="bar"><i style="width:${synced||0}%"></i></div></article>
+    <article class="panel dlstat"><span>${expected?'En disco · spotDL':'Archivos locales'}</span><strong>${expected?n(available)+' <em>/ '+n(expected)+'</em>':n(S.tracks.length)}</strong>${expected?'':'<small>Sin referencia de spotDL</small>'}<div class="bar"><i style="width:${synced||0}%"></i></div></article>
     <article class="panel dlstat"><span>Para reintentar</span><strong>${n(queued)}</strong><small>${n(dl.counts.blocked||0)} por revisar · ${n(dl.counts.stopped||0)} agotadas</small></article>
     <button class="panel dlstat" ${act('schedule')}><span>${icon('time')} Próxima revisión</span><b>${esc(when(dl.next,dl.zone))}</b><small>${esc(dl.zone)} · ${esc(cfg.cron||'')}</small></button>
     </div>`;
-  const top=tabs([['','Pendientes · '+n(dl.rows.length)],['sync','Playlists · '+n(dl.manifests.length)],['recent','Actividad'],['logs','Registros de spotDL']]);
+  const top=tabs([['','Pendientes · '+n(dl.rows.length)],['sync','Carpetas · '+n(dl.manifests.length)],['recent','Actividad'],['logs','Registros de spotDL']]);
   let body='',note='';
   if(!tab){
     const labels={ready:'Preparada',failed:'Error',blocked:'Revisar',stopped:'Pausada'};
     const colors={ready:'green',failed:'red',blocked:'gray',stopped:'yellow'};
     const rows=dl.rows.filter(r=>has(r.key+' '+r.origins.join(' '))&&(!filter||r.status===filter));
-    note=`<div class="row phone dl-info">${chip(dl.engine?'spotDL instalado':'Motor opcional sin instalar',dl.engine?'green':'gray')}${btn('guide','Cómo conectar el motor','','','link')}</div>`;
+    note=`<div class="row phone dl-info">${chip(dl.engine?'spotDL instalado':'Motor opcional sin instalar',dl.engine?'green':'gray')}${btn('guide','Cómo funciona','','','link')+btn('showSources','Ver carpetas','folder','','outline small')}</div>`;
     body=search({'':'Todos los estados',...labels},false,'Buscar canción o lista…')+(rows.length?groupPages(rows,r=>`<div class="spread phone">
       <div class="row grow">${cover(r.key)}<div class="grow"><b class="wrap">${esc(file(r.key))}</b><p class="wrap">${esc(dir(r.key))} · ${esc(r.source||r.origins[0])} · ${n(r.attempts)}/${cfg.attempts} intentos</p>
         ${r.reason?`<small class="wrap">${esc(r.reason)}</small>`:''}${r.trackId?`<small class="track-ref">ID · ${esc(r.trackId)}</small>`:''}</div></div>
-      <div class="row">${chip(labels[r.status],colors[r.status])}${r.status!=='blocked'?btn('retry','Reintentar','scan',r.id,'outline small'):''}</div></div>`):empty(dl.rows.length?'Sin resultados':'Sin pistas pendientes',dl.rows.length?'Prueba otro filtro.':'Las pistas conocidas de tus listas no tienen descargas pendientes.','check'));
+      <div class="row">${chip(labels[r.status],colors[r.status])}${r.canConfirm?btn('ownTrack','Descargar','download',r.id,'outline small'):r.status!=='blocked'?btn('retry',r.status==='ready'?'Descargar':'Reintentar','download',r.id,'outline small'):''}</div></div>`):empty(dl.rows.length?'Sin resultados':'Sin pistas pendientes',dl.rows.length?'Prueba otro filtro.':dl.manifests.some(m=>m.total==null)?'Hay carpetas sin referencia. Consulta sus inventarios para conocer las ausencias.':'Las pistas conocidas de tus listas no tienen descargas pendientes.','check'));
   }else if(tab==='sync'){
-    body=dl.manifests.length?groups(dl.manifests,m=>`<div class="spread"><div class="row">${cover(m.folder)}<div><b>${esc(m.folder)}</b><p>${fmt(m.time)} · ${n(m.missing)} ausentes · ${n(m.unknown)} sin identificar</p></div></div>${chip(n(m.found)+' / '+n(m.total),m.found===m.total?'green':'yellow')}</div><div class="bar gap"><i style="width:${m.total?100*m.found/m.total:0}%"></i></div>`):empty('Importa tus sincronizaciones','Copia los archivos .spotdl en datos/importados y actualiza la biblioteca.','folder');
-    note=notice('Se compara el título y el artista de cada entrada con los nombres de archivo. El total cuenta las apariciones de una misma pista en cada playlist.');
+    body=sourceRows(dl);
+    const tracked=dl.manifests.filter(m=>m.total!=null).length;
+    note=notice(n(tracked)+' de '+n(dl.manifests.length)+' carpetas con referencia. La fracción indica pistas encontradas y esperadas. El recuento de archivos incluye todas las copias.');
   }else if(tab==='logs'){
     body=`<div id="logEntries">${logRows(dl)}</div>`;
     note=notice('Resumen de los últimos 12 registros. Se actualiza cada 6 segundos. Un mensaje de error puede repetirse varias veces por pista.');
   }else{
-    body=dl.events.length?groupPages(dl.events,e=>`<div class="spread phone"><div><b>${esc(e.path||'Revisión')}</b><p>${esc(e.message)}</p><small>${fmt(e.at)} · ${e.origin==='cron'?'Programada':'Manual'}</small></div>${chip(({ok:'Recuperada',cancel:'Cancelada',idle:'Sin cambios',error:'Error'})[e.result],e.result==='ok'?'green':e.result==='error'?'red':'gray')}</div>`):empty('Sin actividad','Aquí aparecerán los resultados de los lotes manuales y programados.','time');
+    body=dl.events.length?groupPages(dl.events,e=>`<div class="spread phone"><div><b>${esc(e.path||'Revisión')}</b><p>${esc(e.message)}</p><small>${fmt(e.at)} · ${e.origin==='cron'?'Programada':'Manual'}</small></div>${chip(({ok:'Recuperada',cancel:'Cancelada',idle:'Sin cambios',error:'Error',inventory:'Inventario',notice:'Revisar'})[e.result],['ok','inventory'].includes(e.result)?'green':['notice','error'].includes(e.result)?'red':'gray')}</div>`):empty('Sin actividad','Aquí aparecerán los resultados de los lotes manuales y programados.','time');
   }
   return lines+dl.warnings.map(x=>notice(x,'alert')).join('')+top+note+`<div class="panel">${body}</div>`;
 }
@@ -186,12 +187,76 @@ function scheduleDialog(){
     <p class="note">Los lotes revisan únicamente las ausencias con una fuente autorizada. Las pistas que superen el límite quedarán en pausa hasta que las reintentes manualmente.</p>
     </div>`,closeBtn()+btn('saveCron','Guardar horario','check','','primary'));
 }
+const folderJobs=(dl,f)=>dl.rows.filter(r=>r.key.startsWith(f+'/'));
+const readyJobs=(dl,f)=>folderJobs(dl,f).filter(r=>['ready','failed'].includes(r.status)).slice(0,dl.config.limit);
+const sourceKinds={artist:'Artista',playlist:'Playlist',track:'Canción',album:'Álbum'};
+function sourceRows(dl){
+  const rows=dl.manifests.filter(m=>has(m.folder+' '+m.source+' '+m.via)&&
+    (!filter||filter==='local'&&m.total==null||filter==='known'&&m.total!=null||filter==='missing'&&m.missing||filter==='links'&&m.url));
+  return search({'':'Todas las carpetas',known:'Con referencia',local:'Sin referencia',missing:'Con ausencias',links:'Con enlace de Spotify'},false,'Buscar carpeta u origen…')+
+    (dl.manifests.length?groupPages(rows,m=>{
+      const f=m.folder, known=m.total!=null, pending=folderJobs(dl,f).length, ready=readyJobs(dl,f).length;
+      const origin=[m.source,m.via,m.kind?sourceKinds[m.kind]:'',m.time?fmt(m.time):''].filter(Boolean).join(' · ');
+      const detail=[n(m.files)+(m.files===1?' archivo':' archivos'),m.emptyList?'M3U vacía':'',known?n(m.missing)+' ausentes':'',m.unknown?n(m.unknown)+' sin identificar':''].filter(Boolean).join(' · ');
+      return `<div class="source-line">
+        <div class="row grow">${cover(f)}<div class="grow"><b class="wrap">${esc(f)}</b><p>${esc(origin)}</p></div></div>
+        <div class="source-count">${known?chip(n(m.found)+' / '+n(m.total),m.found===m.total&&m.total?'green':'yellow'):chip('Sin referencia')}<small>${esc(detail)}</small></div>
+        <div class="source-actions">
+        ${m.url&&dl.engine?btn('fetchInventory','Actualizar inventario','scan',f,'outline small'):''}
+        ${pending?btn('folderQueue','Pendientes ('+n(pending)+')','next',f,'link small'):''}
+        ${ready?btn('folderDownload','Descargar ('+n(ready)+')','download',f,'primary small'):''}
+        ${m.files?btn('inventory','M3U','lists',f,'outline small'):''}
+        ${m.files>1?btn('folderCopies','Comparar','copy',f,'outline small'):''}
+        </div></div>`;
+    }):empty('Sin carpetas','Añade una referencia en Catálogo Spotify o analiza tu biblioteca local.','folder',btn('go','Catálogo Spotify','next','catalog')));
+}
+let jobRequest=null;
+function inventoryDialog(folder){
+  const m=getDl().manifests.find(m=>m.folder===folder);
+  if(!m?.url)return;
+  jobRequest={folder,url:m.url,confirm:true};
+  modal('Actualizar inventario',`<div class="stack"><b class="wrap">${esc(folder)} · ${esc(sourceKinds[m.kind])}</b>
+    <p>Solo se consultarán metadatos. spotDL recibirá este enlace y buscará las pistas en Spotify.</p>
+    <p class="wrap">${esc(m.url)}</p>${m.kind==='artist'?notice('Un artista puede tener muchos lanzamientos. La consulta puede tardar varios minutos o devolver resultados parciales.','alert'):''}
+    <p>La referencia anterior se conserva si falla la consulta. Tu música y tus M3U seguirán intactas.</p></div>`,
+    closeBtn()+btn('submitInventory','Consultar','scan','','primary'));
+}
+function folderDialog(folder){
+  const rows=readyJobs(getDl(),folder);
+  if(!rows.length)return;
+  jobRequest={folder,ids:rows.map(r=>r.id),confirm:true};
+  modal('Descargar en '+folder,`<div class="stack"><p>Se comprobará otra vez la carpeta. Se procesarán solo estas pistas autorizadas y copias locales. Se conservarán los archivos existentes.</p>
+    ${groups(rows,r=>`<b class="wrap">${esc(file(r.key))}</b><p>${esc(r.source)}</p>`)}</div>`,
+    closeBtn()+btn('submitFolder','Iniciar lote','download','','primary'));
+}
+function ownDialog(id){
+  const r=getDl().rows.find(x=>x.id===id&&x.canConfirm);
+  if(!r)return;
+  jobRequest={id,track:r.trackId,own:true,confirm:true};
+  modal('Descargar una pista',`<div class="stack"><b class="wrap">${esc(r.key)}</b><p>Identificador de Spotify · ${esc(r.trackId)}</p>
+    <label class="mass"><input type="checkbox" id="ownCheck">Confirmo que esta grabación es propia o de dominio público y puedo descargarla.</label>
+    <p>Esta autorización solo sirve para este intento. Los reintentos programados requieren autorización en el servidor.</p></div>`,
+    closeBtn()+'<button class="primary" data-act="submitOnce" disabled>Descargar una vez</button>');
+}
+async function submitRequest(a,target){
+  const body=jobRequest;
+  if(!body||a==='submitOnce'&&!$('#ownCheck')?.checked)return;
+  target.disabled=true;
+  try{
+    await api(a==='submitInventory'?'inventory':'download',body);
+    dialog.close();jobRequest=null;
+    await refresh();
+  }finally{target.disabled=false}
+}
 function guide(){
-  modal('Conectar tus archivos',`<div class="stack">
-    <h3>1. Añade el estado de spotDL</h3><p>Guarda los ficheros .spotdl y los registros de tu consola en <code>datos/importados</code>. El nombre de cada archivo .spotdl indica la carpeta de música.</p>
-    <h3>2. Elige el origen</h3><p>Para recuperar archivos propios, coloca una copia en <code>datos/entrada</code> siguiendo la ruta de la biblioteca. Tiene prioridad sobre el motor.</p><p>Para pistas propias o de dominio público, instala el motor opcional con <code>CON_SPOTDL=true bash instalar.sh</code> y autoriza cada identificador en <code>datos/permitidos.txt</code>, uno por línea. No se descargan URL de una M3U.</p>
-    <h3>3. Revisa antes de programar</h3><p>Si estás en modo de solo lectura, habilita la escritura con <code>bash permisos.sh escritura</code>, analiza otra vez y revisa las pendientes. El motor no sustituye archivos existentes.</p>
-    </div>`);
+  const dl=getDl();
+  modal('Tus fuentes de música',`<div class="stack">
+    <h3>1. Revisa las carpetas</h3><p>Se leen el catálogo, los enlaces url.txt y los estados .spotdl. Los archivos locales por sí solos no indican cuántas pistas faltan. Abre Carpetas y pulsa Actualizar inventario para consultar un enlace.</p>
+    <h3>2. Recupera tus pistas</h3><p>Las copias de <code>datos/entrada/</code> tienen prioridad. Conserva la ruta y el nombre de destino. Las pistas con una alternativa en disco se reservan para revisión.</p>
+    <h3>3. Decide qué se puede descargar</h3><p>${dl.engine?'spotDL está instalado.':'La imagen actual no incluye spotDL.'} Para lotes y cron, añade en <code>datos/permitidos.txt</code> un identificador de pista por línea, solo para grabaciones propias o de dominio público. Una URL de Spotify por sí sola no concede permiso.</p>
+    ${dl.webConsent?'<p>Puedes confirmar una pista propia o de dominio público para un intento desde Pendientes.</p>':''}
+    ${S.settings.writable?'':notice('La biblioteca está en modo de solo lectura.','alert')}
+    </div>`,closeBtn()+btn('showSources','Ver carpetas','folder','','primary'));
 }
 
 const has=(x,key=q)=>!key||skey(x).includes(skey(key));
@@ -459,6 +524,13 @@ async function action(a,v,target){
     }
     case 'schedule':scheduleDialog();break;
     case 'guide':guide();break;
+    case 'showSources':dialog.close();go('downloads','sync');break;
+    case 'folderQueue':go('downloads');q=v+'/';renderBody();break;
+    case 'folderCopies':await Review.open({folder:v});break;
+    case 'fetchInventory':inventoryDialog(v);break;
+    case 'folderDownload':folderDialog(v);break;
+    case 'ownTrack':ownDialog(v);break;
+    case 'submitFolder':case 'submitOnce':case 'submitInventory':await submitRequest(a,target);break;
     case 'preset':$('#cron').value=v;break;
     case 'saveCron':
       await api('configure',{enabled:$('#enabled').checked,cron:$('#cron').value.trim(),attempts:Number($('#attempts').value),limit:Number($('#limit').value)});
@@ -554,6 +626,7 @@ document.addEventListener('input',e=>{
   if(el.id==='dquery'||el.id==='dfilter'){if(el.id==='dquery')dq=el.value;else df=el.value;dn=0;detailRows()}
 });
 document.addEventListener('change',async e=>{
+  if(e.target.id==='ownCheck'){$('[data-act=submitOnce]').disabled=!e.target.checked;return}
   if(e.target.matches('.cat-pick,#allCats')){Catalog.pick(e.target);return}
   if(e.target.id==='qualityScope'){await Review.scope(e.target.value);return}
   if(e.target.id==='pickAll'||e.target.classList.contains('pick-group')){Review.pick(e.target);return}

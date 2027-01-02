@@ -34,9 +34,10 @@ const Review=(()=>{
     if(!available(r))hint=model.disk&&r.proof==='name'?'Analiza las huellas o verifica los archivos antes de moverlos.':'Grupo excluido de la limpieza.';
     else if(!modifies(r))hint=r.items.some(i=>i.refs)?'Las listas ya usan la copia elegida.':'Ninguna lista hace referencia a estas copias.';
     else if(r.manual)hint='Duraciones distintas. Elige la copia a conservar y revisa solo este grupo.';
+    if(r.inverted)hint='Artista y título en orden inverso. '+hint;
     return `<article data-group="${r.id}" class="panel review-card ${r.selected?'picked':''}">
       <div class="review-heading"><label><input type="checkbox" class="pick-group" data-groupid="${r.id}" ${r.selected?'checked':''} ${enabled?'':'disabled'}><span><b>${esc(r.title)}</b><small>${esc(dir(r.items[0].path))}</small></span></label>
-      ${chip(r.manual?'Solo individual':proof[r.proof],!enabled?'yellow':r.proof==='name'?'gray':'blue')}</div>
+      ${chip(r.manual?'Solo individual':r.inverted&&r.proof==='name'?'Orden inverso':proof[r.proof],!enabled?'yellow':r.proof==='name'?'gray':'blue')}</div>
       <div class="versions">${r.items.map((x,i)=>tile(r,x,i)).join('')}</div>
       <div class="review-bottom"><small>${hint}</small>${canReview(r)?btn('reviewOne','Revisar grupo','next',r.id,'link small'):''}</div>
     </article>`;
@@ -68,7 +69,7 @@ const Review=(()=>{
       <div class="review-line">${dropdown}<div class="review-mode"><button ${act('reviewMode','lists')} aria-pressed="${!m.disk}">Solo listas</button><button ${act('reviewMode','disk')} aria-pressed="${m.disk}">Listas y disco</button></div></div></section>`;
     if(m.error)return top+notice(m.error,'alert')+btn('reloadReview','Reintentar','scan');
     if(m.busy)return top+`<div class="review-progress">${icon('scan','spin')} Leyendo los formatos y la duración… ${m.total?n(m.rows.length)+' / '+n(m.total):''}</div>`;
-    if(!m.rows.length)return top+empty('Sin grupos para revisar','Se comparan nombres iguales en la misma carpeta. Elige otra lista o carpeta.','check');
+    if(!m.rows.length)return top+empty('Sin grupos para revisar','Se comparan títulos y artistas en ambos órdenes dentro de una carpeta. Elige otra lista o carpeta.','check');
     const info=m.disk?'Se actualizarán las M3U afectadas. Las copias verificadas pueden ir a la papelera. Las duraciones distintas requieren una decisión individual.':scope.list?'Solo cambiará esta lista. Se propone el FLAC de la misma carpeta aunque la lista solo incluya el MP3.':'Se sustituirán las rutas por la copia elegida, aunque solo aparezca el MP3. Los archivos de audio se conservan.';
     return top+notice(info,m.disk?'alert':'')+`<div class="review-search">${search({},false,'Filtrar por título, carpeta o formato…')}</div>
       <div id="reviewTools">${tools()}</div><div class="review-cards">${paged(searchRows(),arr=>arr.map(card).join(''))}</div>`;

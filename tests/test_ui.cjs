@@ -55,3 +55,15 @@ run("detail={path:S.docs[0].path,entries:S.missing,encoding:'utf-8'};viewDetail(
 assert.match(querySelector('#dialog').innerHTML,/Reparar rutas/);
 assert.match(run("marked('a\\nb','a','minus')"),/class="minus"/);
 console.log('Plantillas en vacío y con datos, escape HTML, filtros y cuadros de diálogo correctos.');
+lib.downloads={config:{limit:10,attempts:3},counts:{},logs:[],warnings:[],engine:true,events:[],
+  rows:[{key:'Mix/Luna - Sur.mp3',id:'abcdef',status:'blocked',canConfirm:true,trackId:'Z'.repeat(22),origins:['Mix.spotdl'],attempts:0}],
+  manifests:[{folder:'Mix',source:'Anterior',via:'url.txt',kind:'playlist',url:'https://open.spotify.com/playlist/'+'Z'.repeat(22),files:7,time:1,found:3,total:4,missing:1,unknown:0},
+  {folder:'<script>',source:'Local',files:2,total:null,found:0,time:0,url:'',via:'',unknown:0}]};
+run("S="+JSON.stringify(lib)+";page='downloads';tab='sync';render()");
+assert.doesNotMatch(querySelector('#body').innerHTML,/<script>|NaN|undefined|1970/);
+assert.match(querySelector('#body').innerHTML,/Actualizar inventario/);
+assert.match(querySelector('#body').innerHTML,/Sin referencia/);
+assert.match(querySelector('#body').innerHTML,/Anterior/);
+run("tab='';render();ownDialog('abcdef')");
+assert.match(querySelector('#dialog').innerHTML,/dominio público/);
+assert.match(querySelector('#dialog').innerHTML,/disabled/);

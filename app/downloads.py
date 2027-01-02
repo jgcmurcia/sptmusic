@@ -1,21 +1,21 @@
 """Estado local de spotDL y reintentos de material propio. Ninguna URL se toma de las M3U."""
-from collections import Counter, defaultdict
+from collections import Counter
 from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import re
 import shutil
-import signal
 import sqlite3
 import stat
-import subprocess
 import tempfile
 from threading import Event
 
 from changes import lock
 from library import Index, digest, fold, read_regular, require, safe_path, stamp, valid_rel
 from schedule import Schedule
+from library import audio_key, recording_key
+from sources import records, save_metadata, process
 
 TRACK = re.compile('[a-zA-Z0-9]{22}')
 FMT = {'mp3','m4a','opus','ogg','flac','wav'}
@@ -42,18 +42,6 @@ def title_artist(song):
     require(all(isinstance(x, str) and x.strip() for x in (title, artist)), 'Falta título o artista.')
     key = f'{title.strip()} - {artist.strip()}'
     return re.sub(r'[\\/:*?"<>|\x00-\x1f]', '-', key)
-
-
-def sync_files(data):
-    active = {}
-    for location in ('importados','sync'):
-        root = data / location
-        if not root.is_dir() or root.is_symlink():
-            continue
-        for p in root.glob('*.spotdl'):
-            if not p.is_symlink() and p.is_file():
-                active[p.stem] = p
-    return active
 
 
 def last_logs(data):
@@ -108,11 +96,6 @@ def source(data, key):
 def inspect_library(idx, fmt):
     """Solo cuentan como disponibles las pistas que existen y tienen contenido."""
     pending, manifests, warnings = {}, [], []
-    names = defaultdict(list)
-    for path, (size, _, _) in idx.audio.items():
-        if size:
-            names[fold(str(Path(path).with_suffix('')))].append(path)
-
     def register(key, origin, song_id='', fix=''):
         if not valid_rel(key) or Path(key).suffix[1:].lower() not in FMT or len(Path(key).name.encode()) > 255:
             return
@@ -123,32 +106,27 @@ def inspect_library(idx, fmt):
             rec['ids'].add(song_id)
 
     for row in idx.summary['missing']:
-        register(row['target'], row['path'], fix=row['fix'])
-    for folder, p in sorted(sync_files(idx.data).items()):
-        try:
-            require(valid_rel(folder) and '/' not in folder, 'Carpeta no válida.')
-            payload = json.loads(read_regular(p).decode('utf-8-sig'))
-            entries = payload.get('songs') if isinstance(payload, dict) else payload
-            require(isinstance(entries, list), 'El archivo no contiene una lista de canciones.')
-            found = invalid = 0
-            for song in entries:
-                try:
-                    require(isinstance(song, dict), 'Entrada incorrecta.')
-                    title = title_artist(song)
-                    stem = folder+'/'+title
-                    key = stem+'.'+fmt
-                    if names.get(fold(stem)):
-                        found += 1
-                    elif len(Path(key).name.encode()) <= 255:
-                        register(key, p.name, track_id(song))
-                    else:
-                        invalid += 1
-                except (ValueError, TypeError):
-                    invalid += 1
-            manifests.append(dict(folder=folder, total=len(entries), found=found, unknown=invalid,
-                                  missing=len(entries)-found-invalid, time=int(p.stat().st_mtime)))
-        except (ValueError, OSError, RecursionError):
-            warnings.append(p.name+' · No se pudo interpretar la sincronización.')
+        alternatives=idx.recordings.get(audio_key(row['target']))
+        register(row['target'], row['path'], fix=row['fix'] or ('Revisar copias' if alternatives else ''))
+    for item,entries,origin in records(idx,warnings):
+        folder=item['folder']
+        found=invalid=0
+        for song in entries or []:
+            try:
+                require(isinstance(song,dict),'Entrada incorrecta.')
+                title=title_artist(song)
+                key=folder+'/'+title+'.'+fmt
+                if idx.recordings.get(recording_key(folder,title)):
+                    found+=1
+                elif len(Path(key).name.encode())<=255 and valid_rel(key):
+                    register(key,origin,track_id(song))
+                else:
+                    invalid+=1
+            except (ValueError,TypeError):
+                invalid+=1
+        manifests.append(dict(**item,total=len(entries) if entries is not None else None,
+                              found=found,unknown=invalid,
+                              missing=len(entries)-found-invalid if entries is not None else None))
     return pending, manifests, warnings
 
 
@@ -176,9 +154,14 @@ def publish(src, dest, cancel):
                 name.unlink(missing_ok=True)
 
 
-def run_authorized(data, tid, dest, cancel, timeout=600):
+def web_consent():
+    return os.getenv('WEB_OWN_TRACKS','false').lower()=='true'
+
+
+def run_authorized(data, tid, dest, cancel, timeout=600, *, once=None):
     """Solo IDs individuales de material propio o de dominio público autorizados en el servidor."""
-    require(tid in allowed(data) and TRACK.fullmatch(tid), 'Pista no autorizada.')
+    require(TRACK.fullmatch(tid) and (tid in allowed(data) or (web_consent() and once==tid)),
+            'Pista no autorizada.')
     program = shutil.which('spotdl')
     require(program, 'Falta el motor spotDL.')
     fmt = dest.suffix[1:].lower()
@@ -188,29 +171,9 @@ def run_authorized(data, tid, dest, cancel, timeout=600):
         args = [program, 'download', 'https://open.spotify.com/track/'+tid,
                 '--output', str(stage/'archivo.{output-ext}'), '--format', fmt,
                 '--threads', '1', '--overwrite','skip']
-        with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, cwd=stage, start_new_session=True) as proc:
-            try:
-                for _ in range(timeout):
-                    if cancel.is_set():
-                        raise ValueError('Cancelado.')
-                    try:
-                        rc = proc.wait(timeout=1)
-                        break
-                    except subprocess.TimeoutExpired:
-                        pass
-                else:
-                    raise ValueError('spotDL superó el tiempo de espera.')
-            finally:
-                if proc.poll() is None:
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    proc.wait()
-        require(rc == 0, f'spotDL terminó con código {rc}.')
+        reason = process(args,stage,cancel,timeout)
         audio = [p for p in stage.glob('*.'+fmt) if p.is_file() and not p.is_symlink()]
-        require(len(audio) == 1, 'spotDL no entregó un único archivo de audio.')
+        require(len(audio) == 1, reason or 'spotDL no entregó un único archivo de audio.')
         publish(audio[0], dest, cancel)
 
 
@@ -281,7 +244,7 @@ class Downloads:
             last = tries.get(key, {})
             reason, kind = '', ''
             if rec['fix']:
-                reason = 'Revisa la ruta sugerida'
+                reason = 'Revisa las copias de la carpeta' if rec['fix']=='Revisar copias' else 'Revisa la ruta sugerida'
             elif key in idx.audio:
                 reason = 'Existe un archivo vacío'
             elif local:
@@ -299,13 +262,29 @@ class Downloads:
             attempts = last.get('tries',0)
             status = 'blocked' if reason else ('stopped' if attempts >= self.config['attempts']
                      else 'failed' if attempts else 'ready')
-            rows.append(dict(**rec, id=digest(key.encode()), trackId=tid, source=kind, status=status,
+            can_confirm=bool(tid and self.writable and engine and web_consent() and reason=='Sin origen autorizado')
+            rows.append(dict(**rec, id=digest(json.dumps([key,tid,kind]).encode()), trackId=tid, source=kind, status=status,canConfirm=can_confirm,
                              attempts=attempts, at=last.get('at',0), reason=reason or last.get('message','')))
         rows.sort(key=lambda x:(x['at'],fold(x['key'])))
-        return dict(rows=rows, manifests=manifests, warnings=warnings, logs=last_logs(self.data),
+        return dict(rows=rows, manifests=manifests, warnings=warnings, logs=last_logs(self.data),webConsent=web_consent(),
                     events=events, config=self.config, zone=self.tz, engine=engine,
                     counts=dict(Counter(r['status'] for r in rows)),
                     next=self.schedule.next_time(stamp()//60) if self.config['enabled'] and self.writable else 0)
+
+    def refresh(self,idx,folder,url):
+        with lock(self.data):
+            require(not self.cancel.is_set(),'Cancelado.')
+            self.current=folder
+            try:
+                count=save_metadata(idx,folder,url,self.cancel)
+                self.record(folder,'inventory','manual',f'Inventario actualizado · {count} pistas')
+                return count
+            except (ValueError,OSError) as exc:
+                message=str(exc) if isinstance(exc,ValueError) else 'Comprueba la lectura y la escritura de los datos.'
+                self.record(folder,'notice','manual',message)
+                raise ValueError(message) from exc
+            finally:
+                self.current=None
 
     def record(self, key, result, origin, message):
         with self.connect() as db:
@@ -327,10 +306,29 @@ class Downloads:
             fresh.run()
             require(not fresh.incomplete, 'La lectura de la biblioteca ha sido incompleta.')
             rows = self.snapshot(fresh)['rows']
-            batch = [r for r in rows if (not selected and r['status'] in ('ready','failed')) or
-                     (selected == r['id'] and r['status']!='blocked')][:self.config['limit']]
-            if selected:
-                require(batch,'La pista ya no está disponible para reintentar. Actualiza la cola.')
+            limit=self.config['limit']
+            once=None
+            if isinstance(selected,dict):
+                require(origin=='manual','Solo se admite una selección manual.')
+                if selected.get('own') is True:
+                    once=selected.get('track')
+                    batch=[r for r in rows if r['canConfirm'] and r['id']==selected.get('id')
+                           and r['trackId']==once]
+                    require(len(batch)==1,'El identificador ha cambiado o la pista ya no es elegible.')
+                else:
+                    folder=selected.get('folder')
+                    ids=selected.get('ids')
+                    require(valid_rel(folder) and '/' not in folder and isinstance(ids,list) and
+                            0<len(ids)<=limit and all(isinstance(s,str) for s in ids) and len(ids)==len(set(ids)),
+                            'La selección de la carpeta no es válida.')
+                    batch=[r for r in rows if r['id'] in ids and r['key'].startswith(folder+'/')
+                           and r['status'] in ('ready','failed')]
+                    require(len(batch)==len(ids),'Ha cambiado la selección. Actualiza la cola.')
+            else:
+                batch=[r for r in rows if (selected is None and r['status'] in ('ready','failed')) or
+                       (selected==r['id'] and r['status']!='blocked')][:limit]
+                if selected is not None:
+                    require(batch,'La pista ya no está disponible para reintentar. Actualiza la cola.')
             if not batch:
                 self.record('', 'idle', origin, 'No hay pendientes con origen disponible.')
             try:
@@ -350,7 +348,7 @@ class Downloads:
                             require(src, 'El origen ya no está disponible.')
                             publish(src, dest, self.cancel)
                         else:
-                            run_authorized(self.data, row['trackId'], dest, self.cancel)
+                            run_authorized(self.data, row['trackId'], dest, self.cancel, once=once)
                         stats['ok'] += 1
                         self.record(key,'ok',origin,'Recuperada desde '+row['source'])
                     except (ValueError, OSError) as exc:

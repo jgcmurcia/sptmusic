@@ -16,7 +16,7 @@ from contextlib import closing, contextmanager
 from acoustic import FORMATS, similarity, MIN_SIMILARITY
 from changes import atomic, lock
 from library import (Document, Index, MAX_SIZE, digest, entry_path, fold, read_regular,
-                     require, safe_path, signature, stamp)
+                     require, safe_path, signature, stamp, recording_key)
 
 TRASH = '.sptmusic-trash'
 UNKNOWN = dict(codec='',seconds=0,rate=0,bits=0,hz=0,channels=0)
@@ -76,10 +76,16 @@ def rank(item):
     return (bool(codec),lossless,codec=='flac',item['bits'] if lossless else item['rate'],item['hz'],item['channels'])
 
 
+def stem(path):
+    return posix.splitext(posix.basename(path))[0]
+
+
+def original(path):
+    return re.sub(r' \([1-9]\d{0,2}\)$','',stem(path))
+
+
 def groupkey(path):
-    # La carpeta es exacta. Solo se ignora la extensión y el sufijo numérico de copia.
-    name = fold(posix.splitext(posix.basename(path))[0])
-    return posix.dirname(path), re.sub(r' \([1-9]\d{0,2}\)$','',name)
+    return recording_key(posix.dirname(path),original(path))
 
 
 def group_id(paths,index):
@@ -120,11 +126,11 @@ def scope_groups(index,scope):
                         p.lower().endswith('.flac') and p in counts for p in paths):
                     paths.append(path)
     groups = {}
-    for pair,paths in sorted(by_name.items()):
+    for pair,paths in sorted(by_name.items(),key=lambda g:(g[0][0],min(fold(original(p)) for p in g[1]))):
         if len(paths)<2 and counts[paths[0]]<2:
             continue
         # Dos títulos numerados se consideran independientes si falta el original sin número.
-        if not any(fold(posix.splitext(posix.basename(p))[0])==pair[1] for p in paths):
+        if not any(stem(p)==original(p) for p in paths):
             continue
         paths.sort()
         groups[group_id(paths,index)] = paths
@@ -173,9 +179,9 @@ def describe(index,scope,offset=0):
                 proof='unknown'
             elif max(seconds)-min(seconds)>3:
                 proof='different'
-            title=next(posix.splitext(posix.basename(p))[0] for p in paths
-                       if fold(posix.splitext(posix.basename(p))[0])==groupkey(p)[1])
-            rows.append(dict(id=ident,items=items,title=title,proof=proof,
+            title=original(items[0]['path'])
+            inverted=len({fold(original(p)) for p in paths})>1
+            rows.append(dict(id=ident,items=items,title=title,proof=proof,inverted=inverted,
                              manual=proof=='different' and max(seconds)-min(seconds)>3))
     return dict(total=len(groups),rows=rows,rev=rev,offset=offset)
 
