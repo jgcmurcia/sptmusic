@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 from unittest.mock import patch,Mock
-from spotdl.utils.spotify import FreeSpotify
+from spotdl.utils.spotify import FreeSpotify,SpotifyClient
 from spotdl.utils.arguments import create_parser
 from spotdl.utils.config import create_settings
 import playlist_metadata
@@ -30,7 +30,9 @@ for kind in ('album','track'):
     api=Mock(spec=['album_tracks','track'])
     api.track.return_value=song
     api.album_tracks.return_value={'items':[song],'total':1,'next':None}
-    with tempfile.TemporaryDirectory() as stage, patch('spotdl.utils.spotify.FreeSpotify',return_value=api):
+    # En el servidor cada enlace se consulta en un proceso nuevo con su propio cliente.
+    with tempfile.TemporaryDirectory() as stage, patch.object(SpotifyClient,'_instance',None), \
+            patch('spotdl.utils.spotify.FreeSpotify',return_value=api):
         output=Path(stage)/'out.spotdl'
         playlist_metadata.main(link,str(output))
         assert json.loads(output.read_text())==[dict(name='Viento',artist='Sur',song_id='X'*22)]
